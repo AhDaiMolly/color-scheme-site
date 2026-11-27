@@ -5,6 +5,14 @@ import { AppProvider } from '../hooks/useApp';
 import SchemeEditor from './SchemeEditor';
 import { loadConfig } from '../services/storage';
 
+/** UTF-8 安全的 base64 编码（btoa 不支持中文，必须先转字节） */
+function b64utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
 function renderEditor() {
   return render(
     <AppProvider>
@@ -72,13 +80,19 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
 
   it('必填色块齐全时保存成功并写入远端（AC-P2）', async () => {
     const fetchMock = vi.fn();
-    // 1) GET 取远端现有 sha
+    // 1) GET 判断远端文件是否存在
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => ({ sha: 'oldsha', content: btoa('[]'), encoding: 'base64' }),
     });
-    // 2) PUT 写回
+    // 2) GET 取远端现有内容与 sha
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ sha: 'oldsha', content: btoa('[]'), encoding: 'base64' }),
+    });
+    // 3) PUT 写回
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -113,6 +127,67 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     );
     expect(decoded).toHaveLength(1);
     expect(decoded[0].assignments.collar).toBe('color_002');
+  });
+
+  it('会话内没有远端状态时，保存先拉取远端并连同远端已有方案一起提交（不会覆盖丢失）', async () => {
+    const remoteScheme = {
+      schemeId: 'scheme_remote_001',
+      name: '远端已有方案',
+      styleId: 'polo_sweater',
+      assignments: { collar: 'color_003', body: 'color_003', sleeve: 'color_003' },
+      createdAt: '2026-11-26T10:00:00.000Z',
+      updatedAt: '2026-11-26T10:00:00.000Z',
+      notes: '',
+    };
+    const fetchMock = vi.fn();
+    // 1) GET 文件是否存在
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ sha: 'remotesha' }) });
+    // 2) GET 远端内容与 sha
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        sha: 'remotesha',
+        content: b64utf8(JSON.stringify([remoteScheme])),
+        encoding: 'base64',
+      }),
+    });
+    // 3) PUT 写回
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ content: { sha: 'newsha' } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditor();
+    for (const blockId of ['collar', 'body', 'sleeve']) {
+      const svg = screen.getByTestId('polo-sweater-svg');
+      const path = svg.querySelector(
+        `[data-svg-path-id="${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`,
+      ) as SVGPathElement;
+      fireEvent.click(path);
+      await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+      fireEvent.click(screen.getByTestId('color-card-color_002'));
+      await waitFor(() => expect(screen.queryByTestId('color-picker-overlay')).toBeNull());
+    }
+
+    fireEvent.click(screen.getByTestId('scheme-save'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-toast').textContent).toContain('已保存');
+    });
+
+    const putCall = fetchMock.mock.calls.find((c) => c[1]?.method === 'PUT');
+    expect(putCall).toBeTruthy();
+    const body = JSON.parse((putCall![1] as RequestInit).body as string);
+    const decoded = JSON.parse(
+      new TextDecoder('utf-8').decode(Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0))),
+    );
+    // 远端已有方案必须一起提交，不能被本次新建覆盖掉
+    expect(decoded).toHaveLength(2);
+    expect(decoded.map((s: { schemeId: string }) => s.schemeId)).toContain('scheme_remote_001');
+    // 且必须用刚拉到的远端 sha 做乐观锁
+    expect(body.sha).toBe('remotesha');
   });
 
   it('未配置 GitHub 时保存给出可读提示', async () => {

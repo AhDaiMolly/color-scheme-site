@@ -104,7 +104,9 @@ export function SchemeEditor() {
     const now = nowIso();
     const base = existing;
     return {
-      schemeId: base?.schemeId ?? generateSchemeId(),
+      // 编辑已有方案时沿用 URL 里的 schemeId：即使刷新页面导致本地列表为空，
+      // 也不会因「找不到旧记录」而新建出重复方案。
+      schemeId: base?.schemeId ?? (isNew ? generateSchemeId() : (schemeId ?? generateSchemeId())),
       name: name.trim() || generateDefaultSchemeName(),
       styleId: styleDef.styleId,
       assignments: { ...assignments },
@@ -136,15 +138,31 @@ export function SchemeEditor() {
 
     const scheme = buildScheme();
     // 先更新内存，失败也不丢用户输入
-    const nextSchemes = existing
-      ? schemes.map((s) => (s.schemeId === scheme.schemeId ? scheme : s))
-      : [scheme, ...schemes];
     upsertScheme(scheme);
 
     setSaving(true);
     setSyncStatus({ phase: 'loading' });
+    // 冲突分支要用到提交内容，故提到 try 外声明
+    let nextSchemes: ColorScheme[] = schemes;
     try {
-      const result = await pushSchemes(cfg, nextSchemes, remoteSha);
+      // 合并基线：本次会话还没有远端状态时（例如刷新页面后直接进编辑器），
+      // 先拉一次最新远端。否则提交的数组里只有当前这一个方案，
+      // 会把远端其它方案整体覆盖掉。
+      let baseSchemes = schemes;
+      let baseSha = remoteSha;
+      if (!baseSha) {
+        const fresh = await pullSchemes(cfg);
+        baseSchemes = fresh.schemes;
+        baseSha = fresh.sha;
+        setSchemes(fresh.schemes);
+        setRemoteSha(fresh.sha);
+      }
+      // 远端已有同 id 方案 → 按「编辑该方案」合并；否则作为新方案插到最前
+      nextSchemes = baseSchemes.some((s) => s.schemeId === scheme.schemeId)
+        ? baseSchemes.map((s) => (s.schemeId === scheme.schemeId ? scheme : s))
+        : [scheme, ...baseSchemes];
+
+      const result = await pushSchemes(cfg, nextSchemes, baseSha);
       setRemoteSha(result.sha);
       setSyncStatus({ phase: 'ready', version: 'synced' });
       showToast({ kind: 'ok', text: '已保存到 GitHub 数据仓' });

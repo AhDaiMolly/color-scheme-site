@@ -26,6 +26,14 @@ function authHeaders(token: string): HeadersInit {
   };
 }
 
+/**
+ * GitHub API 响应带 `Cache-Control: private, max-age=60`，
+ * 浏览器会在 60 秒内直接复用缓存副本：读到的 sha / 内容会停留在旧版本，
+ * 导致乐观锁拿着过期 sha 去 PUT → 必然 409 冲突，列表页也会显示过期方案。
+ * 因此所有 GitHub API 请求都必须绕过 HTTP 缓存（no-store），每次都拿权威数据。
+ */
+const API_FETCH_CACHE = 'no-store' as const;
+
 function decodeBase64(content: string): string {
   const cleaned = content.replace(/\n/g, '');
   const binary = atob(cleaned);
@@ -75,6 +83,7 @@ export async function verifyToken(token: string): Promise<{ login: string }> {
   const res = await fetch(`${API_BASE}/user`, {
     method: 'GET',
     headers: authHeaders(token),
+    cache: API_FETCH_CACHE,
   });
   if (!res.ok) throw await toGithubError(res);
   const data = await res.json();
@@ -88,7 +97,11 @@ export async function fetchSchemes(
   branch: string,
 ): Promise<{ schemes: ColorScheme[]; sha: string }> {
   const url = `${API_BASE}/repos/${repo}/contents/${SCHEMES_PATH}?ref=${encodeURIComponent(branch)}`;
-  const res = await fetch(url, { method: 'GET', headers: authHeaders(token) });
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: authHeaders(token),
+    cache: API_FETCH_CACHE,
+  });
   if (!res.ok) throw await toGithubError(res);
   const data = (await res.json()) as GitHubFileResponse;
   const text = decodeBase64(data.content);
@@ -118,7 +131,12 @@ export async function putSchemes(
     branch,
   };
   if (sha) body.sha = sha;
-  const res = await fetch(url, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) });
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify(body),
+    cache: API_FETCH_CACHE,
+  });
   if (!res.ok) throw await toGithubError(res);
   const data = await res.json();
   return { sha: String(data?.content?.sha ?? '') };
@@ -131,7 +149,11 @@ export async function schemesFileExists(
   branch: string,
 ): Promise<boolean> {
   const url = `${API_BASE}/repos/${repo}/contents/${SCHEMES_PATH}?ref=${encodeURIComponent(branch)}`;
-  const res = await fetch(url, { method: 'GET', headers: authHeaders(token) });
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: authHeaders(token),
+    cache: API_FETCH_CACHE,
+  });
   if (res.status === 404) return false;
   if (!res.ok) throw await toGithubError(res);
   return true;

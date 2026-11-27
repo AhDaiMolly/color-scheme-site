@@ -50,6 +50,25 @@ describe('GitHub Contents API 封装', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
   });
 
+  it('所有请求都绕过浏览器 HTTP 缓存（cache: no-store），避免读到过期 sha 误报 409 冲突', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ login: 'alice' }) });
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ sha: 's1', content: btoa('[]'), encoding: 'base64' }),
+    });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ content: { sha: 's2' } }) });
+
+    await verifyToken(TOKEN);
+    await fetchSchemes(TOKEN, REPO, BRANCH);
+    await putSchemes(TOKEN, REPO, BRANCH, SAMPLE, 's1');
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const call of fetchMock.mock.calls) {
+      expect((call[1] as RequestInit).cache).toBe('no-store');
+    }
+  });
+
   it('401 抛出带可读中文提示的 GithubError', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,
