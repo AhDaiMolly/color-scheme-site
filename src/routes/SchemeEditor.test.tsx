@@ -1,0 +1,137 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AppProvider } from '../hooks/useApp';
+import SchemeEditor from './SchemeEditor';
+import { loadConfig } from '../services/storage';
+
+function renderEditor() {
+  return render(
+    <AppProvider>
+      <MemoryRouter initialEntries={['/editor/new/polo_sweater']}>
+        <Routes>
+          <Route path="/editor/:schemeId/:styleId" element={<SchemeEditor />} />
+        </Routes>
+      </MemoryRouter>
+    </AppProvider>,
+  );
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  localStorage.setItem('cs.github.token', 'github_pat_TEST');
+  localStorage.setItem('cs.github.repo', 'owner/data');
+  localStorage.setItem('cs.github.branch', 'main');
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('配色编辑页（AC-S4 / AC-P1）', () => {
+  it('展示 SVG 预览与 5 个色块行', () => {
+    renderEditor();
+    expect(screen.getByTestId('polo-sweater-svg')).toBeTruthy();
+    for (const b of ['collar', 'body', 'sleeve', 'hem_rib', 'cuff_rib']) {
+      expect(screen.getByTestId(`block-row-${b}`)).toBeTruthy();
+    }
+  });
+
+  it('点击色块打开选色面板，选择后 SVG 实时换色（AC-P1）', async () => {
+    renderEditor();
+    const svg = screen.getByTestId('polo-sweater-svg');
+    const body = svg.querySelector('[data-svg-path-id="polo-body"]') as SVGPathElement;
+    expect(body.getAttribute('fill')).toBe('#E8E8E8'); // 未填色占位
+
+    fireEvent.click(body);
+    await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+
+    // 在面板里选中「樱花粉」color_001
+    fireEvent.click(screen.getByTestId('color-card-color_001'));
+
+    await waitFor(() => {
+      const body2 = screen.getByTestId('polo-sweater-svg').querySelector(
+        '[data-svg-path-id="polo-body"]',
+      ) as SVGPathElement;
+      expect(body2.getAttribute('fill')).toBe('#FFB6C1');
+    });
+  });
+
+  it('必填色块未选色时保存被拦截并给出提示（AC-S4）', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditor();
+    fireEvent.click(screen.getByTestId('scheme-save'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-toast').textContent).toContain('必选');
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('必填色块齐全时保存成功并写入远端（AC-P2）', async () => {
+    const fetchMock = vi.fn();
+    // 1) GET 取远端现有 sha
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ sha: 'oldsha', content: btoa('[]'), encoding: 'base64' }),
+    });
+    // 2) PUT 写回
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ content: { sha: 'newsha' } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditor();
+    // 依次为 3 个必填色块选色
+    for (const blockId of ['collar', 'body', 'sleeve']) {
+      const svg = screen.getByTestId('polo-sweater-svg');
+      const path = svg.querySelector(`[data-svg-path-id="${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`) as SVGPathElement;
+      fireEvent.click(path);
+      await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+      fireEvent.click(screen.getByTestId('color-card-color_002'));
+      await waitFor(() => expect(screen.queryByTestId('color-picker-overlay')).toBeNull());
+    }
+
+    fireEvent.click(screen.getByTestId('scheme-save'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-toast').textContent).toContain('已保存');
+    });
+
+    // PUT 请求体应含 schemes 数组
+    const putCall = fetchMock.mock.calls.find((c) => c[1]?.method === 'PUT');
+    expect(putCall).toBeTruthy();
+    const body = JSON.parse((putCall![1] as RequestInit).body as string);
+    const decoded = JSON.parse(
+      new TextDecoder('utf-8').decode(
+        Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0)),
+      ),
+    );
+    expect(decoded).toHaveLength(1);
+    expect(decoded[0].assignments.collar).toBe('color_002');
+  });
+
+  it('未配置 GitHub 时保存给出可读提示', async () => {
+    window.localStorage.clear();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditor();
+    for (const blockId of ['collar', 'body', 'sleeve']) {
+      const svg = screen.getByTestId('polo-sweater-svg');
+      const path = svg.querySelector(`[data-svg-path-id="${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`) as SVGPathElement;
+      fireEvent.click(path);
+      await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+      fireEvent.click(screen.getByTestId('color-card-color_002'));
+      await waitFor(() => expect(screen.queryByTestId('color-picker-overlay')).toBeNull());
+    }
+    fireEvent.click(screen.getByTestId('scheme-save'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-toast').textContent).toContain('设置页');
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
