@@ -1,18 +1,64 @@
-.svg {
+/* polo 领卫衣：纯白底版 + 裁片接缝线
+ *
+ * 结构：
+ *   .stage   —— 定位容器，aspect-ratio 由组件内联给出（1440 / 1080）
+ *                背景纯白（#FFFFFF），预览区就是一张白纸
+ *   .garment —— 裁片层（单个 SVG）：每条路径 fill = 纯白或所选颜色，
+ *                stroke = 浅灰接缝线（1.4px，非缩放描边）
+ *   .overlay —— 矢量覆盖层：点击热区、选中/必填描边、必选徽标
+ *
+ * 不再使用照片贴图 / background-blend-mode / clip-path：
+ * 颜色与线条都是纯 SVG 属性，iOS Safari 无需 -webkit- 前缀兜底。
+ */
+
+.stage {
+  position: relative;
   width: 100%;
-  height: auto;
-  display: block;
   max-width: 100%;
+  overflow: visible;
+  /* 纯白底版：整块预览就是白底 */
+  background: #ffffff;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-.clickable {
-  transition: filter 0.15s ease;
+/* 裁片层：铺满 stage */
+.garment {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.clickable:hover {
-  filter: brightness(0.93) drop-shadow(0 2px 6px rgba(255, 105, 180, 0.45));
+/* 单个裁片：点击交给覆盖层的热区，自身只负责出颜色与线条 */
+.piece {
+  pointer-events: none;
 }
 
-.clickable:active {
-  filter: brightness(0.88);
+/* 覆盖层：铺满 stage，接收点击与描边 */
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.overlay path {
+  vector-effect: non-scaling-stroke;
+}
+
+.hit {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* 悬停时给一层淡粉描边，提示这片可点 */
+.hit:hover {
+  stroke: rgba(255, 105, 180, 0.55);
+  stroke-width: 2;
+  stroke-linejoin: round;
 }

@@ -2,7 +2,7 @@
 
 个人缝纫配色辅助工具（本期只做 **polo 领卫衣**）。纯静态前端 + GitHub Pages 托管 + GitHub 私有数据仓同步，零服务器、零成本、单用户。
 
-- 三大功能块：**色彩库**（110 个预置 HEX 色）/ **样式库**（代码绘制的 polo 领卫衣 SVG）/ **配色方案**（实时预览、保存、复制、并排对比）
+- 三大功能块：**色彩库**（110 个预置 HEX 色）/ **样式库**（代码绘制的 polo 领卫衣 SVG，纯白底版 + 裁片线条）/ **配色方案**（实时预览、保存、复制、并排对比）
 - 数据存放于你自己的 **GitHub 私有仓**（`data/schemes.json`），通过 Contents API 读写
 - **令牌只存在浏览器 localStorage**，不进代码库、不进构建产物、不进日志
 - 支持 **iOS 添加到主屏幕**（名称「配色方案」，粉色主题）
@@ -48,15 +48,42 @@ dist/
 └── icons/icon-180x180.png # iOS apple-touch-icon（粉色底）
 ```
 
+### polo 样式渲染模型（纯白底版 + 裁片线条）
+
+预览是「一张白纸上的纸样」，不是照片：
+
+| 要素 | 做法 |
+| --- | --- |
+| 裁片 | 8 条 SVG path（领子 / 门襟 / 衣身 / 左右袖 / 左右袖口 / 下摆），轮廓取自样例原图的分割结果，已用 Douglas–Peucker 化简（`scripts/simplify_regions.py`，容差 4px） |
+| 底色 | 每片 `fill` 纯白 `#FFFFFF`；用户给某个**逻辑色块**选色后，该色块覆盖的物理区域换成所选色，其余裁片保持纯白 |
+| 接缝线 | 每片 `stroke="#CCCCCC"` / `stroke-width="1.4"` + `vector-effect="non-scaling-stroke"`（缩略图与详情页粗细一致），`stroke-linejoin="round"` |
+| 印花 | 默认不显示；印花原图留在 `public/polo/print.png` 备用 |
+| 背景 | 预览容器纯白 `#FFFFFF` |
+
+逻辑色块 → 物理区域映射（`blockId` 与 `assignments` 的键**从未改动**，已保存的配色方案不受影响）：
+
+```
+collar   → collar + placket
+body     → body
+sleeve   → sleeve_left + sleeve_right
+cuff_rib → cuff_left + cuff_right
+hem_rib  → hem
+```
+
+渲染只用 SVG 的 `fill` / `stroke` 属性，**不再使用照片贴图、`background-blend-mode` 或 `clip-path`**，因此 iOS Safari 不再需要 `-webkit-` 前缀兜底。
+
 ## 四、质量校验命令
 
 ```bash
 npm run lint        # tsc --noEmit 类型检查
-npm run test        # Vitest 单元/组件测试（7 个文件 / 62 条）
+npm run test        # Vitest 单元/组件测试（7 个文件 / 66 条）
 npm run build       # 生产构建
 npm run check:token # 令牌泄漏闸门：扫描 dist/ 里是否残留 PAT
-npm run smoke       # 真实 Chromium 端到端冒烟（42 条断言）
+npm run smoke       # 真实 Chromium 端到端冒烟（47 条断言）
 npm run verify      # lint + test + build + check:token 一条龙
+
+# 换色效果截图 + 运行时断言（先 build，再跑；输出目录可选，默认 ../artifacts/browser）
+node scripts/shoot_recolor.mjs
 
 # 依赖漏洞检查（CI 门禁）——必须显式指定官方 registry：
 # npm audit 依赖 registry 的 advisory 端点，npmmirror 等镜像源没有该端点，会返回 404。
@@ -88,16 +115,26 @@ PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser npm run smoke
 
 ## 五、部署到 GitHub Pages（站点仓）
 
-1. 新建仓库 **`color-scheme-site`**（Public，站点必须公开才能被 iPhone 访问）。
-2. 把本项目代码推到该仓 `main` 分支（含 `package-lock.json`，CI 用 `npm ci`）。
-3. 仓库 **Settings → Pages → Build and deployment → Source** 选 **GitHub Actions**。
-4. 推送后 `构建并发布到 Pages`（`.github/workflows/deploy.yml`）自动跑：安装依赖 → 构建 → 令牌泄漏闸门 → 上传 Pages 产物 → 发布。
-   - 首次发布可能需要在 Actions 页面点一下 **Approve**（若仓库启用了环境审批）。
-5. 访问 `https://<你的用户名>.github.io/color-scheme-site/`。
+当前仓库的 Pages 实际走的是 **legacy 构建：`gh-pages` 分支 + `/` 目录**，站点仓里**没有** GitHub Actions workflow（目录结构里若出现 `.github/workflows/` 属描述过期，部署不依赖它）。
 
-`.github/workflows/ci.yml` 会在每次 push / PR 跑（Node **22**）：`npm ci` → 单元测试 → 类型检查 → 构建 → `npm audit --audit-level=high --registry=https://registry.npmjs.org` → 令牌泄漏闸门。全绿再合并。
+发布步骤：
 
-> audit 必须带 `--registry=https://registry.npmjs.org`：npm 的 advisory 端点只存在于官方 registry，镜像源会返回 `404 NOT_IMPLEMENTED`，导致 CI 必红。当前依赖树 `found 0 vulnerabilities`（high / critical 均为 0），因此 **无需豁免项**。
+1. 源码推到 `main` 分支（含 `package-lock.json`）。
+2. 本地构建并把产物提交到 `gh-pages` 分支根目录：
+
+   ```bash
+   npm ci && npm run build
+   cp -r dist/. ../gh-pages-root/     # 目标目录需含 .nojekyll
+   cd ../gh-pages-root && git init && git add -A && git commit -m "publish"
+   git push -f origin gh-pages
+   ```
+
+   - **必须带 `.nojekyll`**：legacy 构建由 Jekyll 处理，没有它会丢掉资源目录。
+   - `dist/` 里已经包含 `vite.config.ts` 的 `base: '/color-scheme-site/'`，`sw.js` / `manifest.json` / `icons/` 由 `public/` 原样拷贝。
+3. 推送后 Pages 自动触发一次 legacy 构建（Actions 里表现为动态工作流 `pages build and deployment`），构建记录可在 Actions runs 页面查看；仓库 `GET /pages` 返回的 `source = {branch: gh-pages, path: /}`、`build_type = legacy`。
+4. 访问 `https://<你的用户名>.github.io/color-scheme-site/`。
+
+> 注意：**PAT 缺 Workflows 写权限时推不动 `.github/workflows/`**（git 与 Contents API 都会被拒）。本仓已不使用 Actions 发布，因此不受此限制；若将来改回 Actions 发布，先给令牌加 `Workflows: write`。
 
 ## 六、配置 GitHub 私有数据仓
 
@@ -130,24 +167,28 @@ color-scheme-site/
 ├── public/
 │   ├── manifest.json           # PWA 清单
 │   ├── sw.js                   # Service Worker
-│   └── icons/                  # 粉色图标 180/192/512
+│   ├── icons/                  # 粉色图标 180/192/512
+│   └── polo/print.png          # polo 印花原图（默认不显示，留作备用）
 ├── scripts/
 │   ├── gen-colors.mjs          # 色彩库数据生成脚本（可复现 110 条色卡，分组由算法生成）
 │   ├── verify-groups.mjs       # 分组口径核对：独立复算 colors.json 全部分组
 │   ├── check-token-leak.sh     # 令牌泄漏闸门（CI 与本地共用）
 │   ├── smoke.mjs               # 真实浏览器端到端冒烟
+│   ├── shoot_recolor.mjs       # 换色效果截图 + 运行时断言（纯白底版口径）
+│   ├── simplify_regions.py     # polo 裁片轮廓化简（Douglas–Peucker）
 │   └── make-icons.py           # 图标生成脚本
 ├── src/
 │   ├── components/             # PoloSweaterSVG / ColorCard / ColorGrid / ColorPicker / ColorDetail / FilterBar / SearchBar / SchemeCard / BottomNav
 │   ├── data/
 │   │   ├── colors.json         # 110 个预置 HEX 色（含色相/明度分组）
-│   │   └── styles.json         # polo 领卫衣的 5 个逻辑色块定义
+│   │   ├── styles.json         # polo 领卫衣的 5 个逻辑色块定义
+│   │   └── poloRegions.json    # polo 8 个物理裁片的 SVG 轮廓 + 渲染参数（纯白底 + 裁片线）
 │   ├── hooks/                  # useApp（全局状态）/ useOnlineStatus
 │   ├── routes/                 # ColorLibrary / StyleLibrary / SchemeList / SchemeEditor / SchemeCompare / Settings
 │   ├── services/               # github-api（Contents API）/ sync（拉取推送与合并）/ storage（localStorage）
+│   ├── test-support/           # styleProbe（读取 SVG path 的 fill / stroke 断言辅助）
 │   ├── types/                  # 共享类型与标签文案
 │   └── utils/                  # color（HEX/HSL/筛选/色块回退）/ id
-├── .github/workflows/          # ci.yml（检查）/ deploy.yml（发布 Pages）
 ├── vite.config.ts / tsconfig.json
 └── package.json
 ```

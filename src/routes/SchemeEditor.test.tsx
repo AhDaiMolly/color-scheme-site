@@ -51,7 +51,7 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     renderEditor();
     const svg = screen.getByTestId('polo-sweater-svg');
     const body = svg.querySelector('[data-svg-path-id="polo-body"]') as SVGPathElement;
-    expect(body.getAttribute('fill')).toBe('#E8E8E8'); // 未填色占位
+    expect(body.getAttribute('fill')).toBe('#FFFFFF'); // 未填色：纯白底版
 
     fireEvent.click(body);
     await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());

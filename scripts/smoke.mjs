@@ -310,8 +310,41 @@ async function main() {
     await page.waitForSelector('[data-testid="scheme-editor-page"]');
     await page.waitForSelector('[data-testid="polo-sweater-svg"]');
 
-    const pathCount = await page.$$eval('[data-testid="polo-sweater-svg"] path', (els) => els.length);
-    check('SVG 渲染 8 条路径（7 个色块路径 + 1 条门襟）', pathCount === 8, `实际 ${pathCount} 条`);
+    const pathCount = await page.$$eval('[data-testid^="block-polo-"]', (els) => els.length);
+    check('渲染 8 个裁片路径（5 个逻辑色块 + 门襟等物理区域）', pathCount === 8, `实际 ${pathCount} 条`);
+
+    const hitCount = await page.$$eval('[data-testid^="hit-polo-"]', (els) => els.length);
+    check('渲染 8 个交互热区', hitCount === 8, `实际 ${hitCount} 条`);
+
+    // 纯白底版：未选色时填充纯白，每片带浅灰接缝线，没有照片贴图
+    const baseLook = await page.evaluate(() => {
+      const pieces = Array.from(document.querySelectorAll('[data-testid^="block-polo-"]'));
+      const stage = document.querySelector('[data-testid="polo-sweater-svg"]');
+      const cs = stage ? getComputedStyle(stage) : null;
+      return {
+        fills: pieces.map((el) => el.getAttribute('fill')),
+        strokes: pieces.map((el) => el.getAttribute('stroke')),
+        widths: pieces.map((el) => el.getAttribute('stroke-width')),
+        images: pieces.map((el) => el.getAttribute('style') ?? '').join('|'),
+        stageBg: cs ? cs.backgroundColor : null,
+      };
+    });
+    check(
+      '底版纯白填充（未选色也是 #FFFFFF）',
+      baseLook.fills.every((f) => f === '#FFFFFF'),
+      `fills=${[...new Set(baseLook.fills)].join(',')}`,
+    );
+    check(
+      '每片都有浅灰接缝线 #CCCCCC / 1.4px',
+      baseLook.strokes.every((s) => s === '#CCCCCC') && baseLook.widths.every((w) => w === '1.4'),
+      `stroke=${[...new Set(baseLook.strokes)].join(',')} width=${[...new Set(baseLook.widths)].join(',')}`,
+    );
+    check(
+      '不再使用照片贴图 / 混合模式 / clip-path',
+      !/background-image|multiply|clip-path/.test(baseLook.images),
+      baseLook.images.slice(0, 80),
+    );
+    check('预览底色纯白', baseLook.stageBg === 'rgb(255, 255, 255)', `stage bg=${baseLook.stageBg}`);
 
     const badges = await page.$$eval('[data-testid="polo-sweater-svg"] text', (els) =>
       els.filter((t) => t.textContent === '必选').length,
@@ -319,7 +352,7 @@ async function main() {
     check('未填色时必选色块显示「必选」徽标', badges === 3, `${badges} 个`);
 
     // 点衣身色块 → 选色面板 → 选色后 SVG 实时换色
-    await dispatchClick(page, '[data-svg-path-id="polo-body"]');
+    await dispatchClick(page, '[data-testid="hit-polo-body"]');
     await page.waitForSelector('[data-testid="color-picker-overlay"]');
     await page.click('[data-testid="color-picker-overlay"] [data-testid="color-card-color_001"]');
     await page.waitForFunction(
@@ -331,7 +364,7 @@ async function main() {
     check('点击色块选色后 SVG 实时换色', bodyFill === '#FFB6C1', `fill=${bodyFill}`);
 
     // 领子另选一色，验证色块之间独立
-    await dispatchClick(page, '[data-svg-path-id="polo-collar"]');
+    await dispatchClick(page, '[data-testid="hit-polo-collar"]');
     await page.waitForSelector('[data-testid="color-picker-overlay"]');
     await page.click('[data-testid="color-picker-overlay"] [data-testid="color-card-color_005"]');
     await page.waitForFunction(
@@ -347,9 +380,9 @@ async function main() {
     const hemFill = await page.$eval('[data-svg-path-id="polo-hem-rib"]', (el) => el.getAttribute('fill'));
     check('可选色块未指派时跟随衣身色', hemFill === '#FFB6C1', `下摆=${hemFill}`);
 
-    // 必选色块未填 → 灰色占位
+    // 必选色块未填 → 保持纯白底（靠「必选」徽标提示，不做灰色占位）
     const sleeveFill = await page.$eval('[data-svg-path-id="polo-sleeve-left"]', (el) => el.getAttribute('fill'));
-    check('未填色的必选色块显示灰色占位', sleeveFill === '#E8E8E8', `袖=${sleeveFill}`);
+    check('未填色的必选色块保持纯白底', sleeveFill === '#FFFFFF', `袖=${sleeveFill}`);
 
     // ---------------------------------------------------------------- 三
     console.log('\n【三】设置页：配置 / 测试连接 / 同步');
