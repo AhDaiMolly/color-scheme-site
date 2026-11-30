@@ -131,6 +131,7 @@ PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser npm run smoke
 
    - **必须带 `.nojekyll`**：legacy 构建由 Jekyll 处理，没有它会丢掉资源目录。
    - `dist/` 里已经包含 `vite.config.ts` 的 `base: '/color-scheme-site/'`，`sw.js` / `manifest.json` / `icons/` 由 `public/` 原样拷贝。
+   - **每次发布都要把 `public/sw.js` 的 `CACHE_NAME` 递增**（`color-scheme-v1` → `v2` → …）。Service Worker 是静态资源 cache-first，只有 SW 脚本字节变化才会触发 install 并用新资源重建缓存；只换产物不换版本号，已安装过站点的用户会一直命中旧 `index.html`。
 3. 推送后 Pages 自动触发一次 legacy 构建（Actions 里表现为动态工作流 `pages build and deployment`），构建记录可在 Actions runs 页面查看；仓库 `GET /pages` 返回的 `source = {branch: gh-pages, path: /}`、`build_type = legacy`。
 4. 访问 `https://<你的用户名>.github.io/color-scheme-site/`。
 
