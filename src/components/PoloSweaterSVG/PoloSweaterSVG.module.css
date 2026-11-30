@@ -1,14 +1,19 @@
-/* polo 领卫衣：纯白底版 + 裁片接缝线
+/* polo 领卫衣：实拍照片分区 + 明暗贴图 multiply 换色（路线 A）
  *
- * 结构：
- *   .stage   —— 定位容器，aspect-ratio 由组件内联给出（1440 / 1080）
- *                背景纯白（#FFFFFF），预览区就是一张白纸
- *   .garment —— 裁片层（单个 SVG）：每条路径 fill = 纯白或所选颜色，
- *                stroke = 浅灰接缝线（1.4px，非缩放描边）
- *   .overlay —— 矢量覆盖层：点击热区、选中/必填描边、必选徽标
+ * 结构（从下到上）：
+ *   .stage      —— 定位容器，aspect-ratio 由组件内联给出（1440 / 1080）
+ *                  背景是干净浅灰（--stage-bg），衣服突出，不使用实拍图的深灰桌面
+ *   .tex        —— 裁片贴图层（每个物理裁片一个 div）：
+ *                    background-color = 用户选的颜色（或实拍图里这片裁片的本色）
+ *                    background-image = 该裁片的明暗贴图（RGB=明暗系数，A=裁片轮廓）
+ *                    background-blend-mode: multiply  ⇒ 最终颜色 = 选色 × 真实明暗
+ *                    mask-image = 同一张贴图（用 alpha 通道裁出精确的裁片形状）
+ *   .decor      —— 印花 / 领口粉色波浪缝线覆盖层（最上层，正常混合，不参与换色）
+ *   .overlay    —— 矢量覆盖层：点击热区、选中/必填描边、必选徽标
  *
- * 不再使用照片贴图 / background-blend-mode / clip-path：
- * 颜色与线条都是纯 SVG 属性，iOS Safari 无需 -webkit- 前缀兜底。
+ * iOS 兼容：background-blend-mode 与 mask-image 的带前缀声明必须写在 CSS Module 里
+ * （React 无法序列化 WebkitBackgroundBlendMode / WebkitMaskImage 这类非 CSSOM
+ * IDL 属性），组件只注入 --c / --tex / --mask / --img 自定义属性。
  */
 
 .stage {
@@ -16,25 +21,46 @@
   width: 100%;
   max-width: 100%;
   overflow: visible;
-  /* 纯白底版：整块预览就是白底 */
-  background: #ffffff;
+  background: var(--stage-bg, #f2f3f5);
   -webkit-user-select: none;
   user-select: none;
 }
 
-/* 裁片层：铺满 stage */
-.garment {
+/* 裁片贴图层：每片一个 div，位置与尺寸由组件按 texBox 内联给出 */
+.tex {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+  display: block;
+  background-color: var(--c, #ffffff);
+  background-image: var(--tex);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  -webkit-background-blend-mode: multiply;
+  background-blend-mode: multiply;
+  -webkit-mask-image: var(--mask);
+  mask-image: var(--mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
   pointer-events: none;
 }
 
-/* 单个裁片：点击交给覆盖层的热区，自身只负责出颜色与线条 */
-.piece {
+/* 印花 / 缝线覆盖层：外层定位，内层铺图 */
+.decor {
+  position: absolute;
+  overflow: hidden;
   pointer-events: none;
+}
+
+.decorInner {
+  width: 100%;
+  height: 100%;
+  background-image: var(--img);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  background-position: center;
 }
 
 /* 覆盖层：铺满 stage，接收点击与描边 */

@@ -219,12 +219,14 @@ describe('双方案并排对比（AC-P7 / AC-P8）', () => {
     expect(left.querySelector('svg')).not.toBeNull();
     expect(right.querySelector('svg')).not.toBeNull();
 
-    // 两侧用的是各自方案的配色
-    const leftCollar = left.querySelector('[data-svg-path-id="polo-collar"]') as SVGPathElement;
-    const rightCollar = right.querySelector('[data-svg-path-id="polo-collar"]') as SVGPathElement;
+    // 两侧用的是各自方案的配色（贴图层用 --c 自定义属性承载底色）
+    const leftCollar = left.querySelector('[data-testid="block-polo-collar"]') as HTMLElement;
+    const rightCollar = right.querySelector('[data-testid="block-polo-collar"]') as HTMLElement;
     // 方案A collar=color_001（樱花粉 FFB6C1）、方案B collar=color_003（樱桃红 FF0000）
-    expect(leftCollar.getAttribute('fill')).toBe('#' + hexOf('color_001'));
-    expect(rightCollar.getAttribute('fill')).toBe('#' + hexOf('color_003'));
-    expect(leftCollar.getAttribute('fill')).not.toBe(rightCollar.getAttribute('fill'));
+    const leftHex = leftCollar.style.getPropertyValue('--c').toUpperCase();
+    const rightHex = rightCollar.style.getPropertyValue('--c').toUpperCase();
+    expect(leftHex).toBe('#' + hexOf('color_001'));
+    expect(rightHex).toBe('#' + hexOf('color_003'));
+    expect(leftHex).not.toBe(rightHex);
   });
 });

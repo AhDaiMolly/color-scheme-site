@@ -50,8 +50,12 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
   it('点击色块打开选色面板，选择后 SVG 实时换色（AC-P1）', async () => {
     renderEditor();
     const svg = screen.getByTestId('polo-sweater-svg');
-    const body = svg.querySelector('[data-svg-path-id="polo-body"]') as SVGPathElement;
-    expect(body.getAttribute('fill')).toBe('#FFFFFF'); // 未填色：纯白底版
+    const body = svg.querySelector('[data-testid="hit-polo-body"]') as SVGPathElement;
+    expect(body).toBeTruthy();
+    // 未填色：衣身用实拍图里这块裁片的本色（米白），不是纯白底版
+    const bodyTex = svg.querySelector('[data-testid="block-polo-body"]') as HTMLElement;
+    expect(bodyTex.style.getPropertyValue('--c')).toMatch(/^#[0-9A-F]{6}$/i);
+    expect(bodyTex.style.getPropertyValue('--c').toUpperCase()).not.toBe('#FFFFFF');
 
     fireEvent.click(body);
     await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
@@ -61,9 +65,9 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
 
     await waitFor(() => {
       const body2 = screen.getByTestId('polo-sweater-svg').querySelector(
-        '[data-svg-path-id="polo-body"]',
-      ) as SVGPathElement;
-      expect(body2.getAttribute('fill')).toBe('#FFB6C1');
+        '[data-testid="block-polo-body"]',
+      ) as HTMLElement;
+      expect(body2.style.getPropertyValue('--c').toUpperCase()).toBe('#FFB6C1');
     });
   });
 
@@ -104,7 +108,7 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     // 依次为 3 个必填色块选色
     for (const blockId of ['collar', 'body', 'sleeve']) {
       const svg = screen.getByTestId('polo-sweater-svg');
-      const path = svg.querySelector(`[data-svg-path-id="${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`) as SVGPathElement;
+      const path = svg.querySelector(`[data-testid="hit-${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`) as SVGPathElement;
       fireEvent.click(path);
       await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
       fireEvent.click(screen.getByTestId('color-card-color_002'));
@@ -164,7 +168,7 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     for (const blockId of ['collar', 'body', 'sleeve']) {
       const svg = screen.getByTestId('polo-sweater-svg');
       const path = svg.querySelector(
-        `[data-svg-path-id="${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`,
+        `[data-testid="hit-${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`,
       ) as SVGPathElement;
       fireEvent.click(path);
       await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
@@ -197,7 +201,7 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     renderEditor();
     for (const blockId of ['collar', 'body', 'sleeve']) {
       const svg = screen.getByTestId('polo-sweater-svg');
-      const path = svg.querySelector(`[data-svg-path-id="${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`) as SVGPathElement;
+      const path = svg.querySelector(`[data-testid="hit-${blockId === 'collar' ? 'polo-collar' : blockId === 'body' ? 'polo-body' : 'polo-sleeve-left'}"]`) as SVGPathElement;
       fireEvent.click(path);
       await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
       fireEvent.click(screen.getByTestId('color-card-color_002'));

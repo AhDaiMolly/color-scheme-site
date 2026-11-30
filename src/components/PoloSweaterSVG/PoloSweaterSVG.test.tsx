@@ -1,24 +1,39 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { PoloSweaterSVG, SVG_PATH_MAP, BASE_FILL, SEAM_STROKE } from './index';
+import { PoloSweaterSVG, SVG_PATH_MAP } from './index';
 import stylesRaw from '../../data/styles.json';
 import colorsRaw from '../../data/colors.json';
+import regionsRaw from '../../data/poloRegions.json';
 import { buildColorMap } from '../../utils/color';
-import { fillOf, strokeOf, strokeWidthOf } from '../../test-support/styleProbe';
+import { colorOf, textureOf, maskOf } from '../../test-support/styleProbe';
 import type { ColorItem, StyleDefinition } from '../../types';
 
 const styleDef = (stylesRaw as StyleDefinition[])[0];
 const colors = colorsRaw as ColorItem[];
 const colorMap = buildColorMap(colors);
 
-function pieceFor(svg: Element, svgPathId: string): SVGPathElement {
-  const el = svg.querySelector(`[data-testid="block-${svgPathId}"]`);
+interface ManifestRegion {
+  id: string;
+  blockId: string;
+  svgPathId: string;
+  defaultColor: string;
+  tex: string;
+  texBox: { x: number; y: number; w: number; h: number };
+}
+interface Manifest {
+  regions: ManifestRegion[];
+  render: { mode: string; stageBackground: string; dilatePx: number };
+}
+const manifest = regionsRaw as unknown as Manifest;
+
+function pieceFor(root: Element, svgPathId: string): HTMLElement {
+  const el = root.querySelector(`[data-testid="block-${svgPathId}"]`);
   expect(el).not.toBeNull();
-  return el as SVGPathElement;
+  return el as HTMLElement;
 }
 
-describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
-  it('渲染全部 8 个物理区域（5 个逻辑色块 + 门襟）', () => {
+describe('PoloSweaterSVG（实拍照片贴图 + multiply 换色）', () => {
+  it('渲染全部 8 个物理区域（贴图层 + 交互热区）', () => {
     render(
       <PoloSweaterSVG
         style={styleDef}
@@ -32,9 +47,11 @@ describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
       expect(svg.querySelector(`[data-testid="block-${pathId}"]`)).not.toBeNull();
       expect(svg.querySelector(`[data-testid="hit-${pathId}"]`)).not.toBeNull();
     }
+    expect(manifest.regions).toHaveLength(8);
+    expect(manifest.render.mode).toBe('photo-texture-multiply');
   });
 
-  it('底版是纯白填充（未选色也是白），每片都带浅灰接缝线', () => {
+  it('未指派颜色时用实拍图里裁片的本色（默认态即原照片观感，不是纯白底版）', () => {
     render(
       <PoloSweaterSVG
         style={styleDef}
@@ -44,30 +61,35 @@ describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
       />,
     );
     const svg = screen.getByTestId('polo-sweater-svg');
-    for (const pathId of Object.keys(SVG_PATH_MAP)) {
-      const piece = pieceFor(svg, pathId);
-      expect(fillOf(piece)).toBe(BASE_FILL);
-      expect(fillOf(piece)).toBe('#FFFFFF');
-      expect(strokeOf(piece)).toBe(SEAM_STROKE);
-      expect(strokeOf(piece)).toBe('#CCCCCC');
-      expect(strokeWidthOf(piece)).toBe('1.4');
-      // 非缩放描边：缩略图与详情页的线条粗细一致
-      expect(piece.getAttribute('vector-effect')).toBe('non-scaling-stroke');
+    for (const region of manifest.regions) {
+      const piece = pieceFor(svg, region.svgPathId);
+      expect(colorOf(piece)).toBe(region.defaultColor.toUpperCase());
+      // 没有任何一片是纯白底
+      expect(colorOf(piece)).not.toBe('#FFFFFF');
     }
   });
 
-  it('未填色时必填色块显示「必选」徽标', () => {
+  it('每片贴图层都带明暗贴图与轮廓遮罩（同一张图，alpha 通道兼作遮罩）', () => {
     render(
-      <PoloSweaterSVG style={styleDef} assignments={{}} colorMap={colorMap} />,
+      <PoloSweaterSVG
+        style={styleDef}
+        assignments={{}}
+        colorMap={colorMap}
+        showBadges={false}
+      />,
     );
-    // collar / body / sleeve 三个必填色块各一个徽标
-    const texts = Array.from(
-      screen.getByTestId('polo-sweater-svg').querySelectorAll('text'),
-    ).map((t) => t.textContent);
-    expect(texts.filter((t) => t === '必选')).toHaveLength(3);
+    const svg = screen.getByTestId('polo-sweater-svg');
+    for (const region of manifest.regions) {
+      const piece = pieceFor(svg, region.svgPathId);
+      const tex = textureOf(piece);
+      const mask = maskOf(piece);
+      expect(tex).toMatch(/^url\(/);
+      expect(mask).toBe(tex);
+      expect(tex).toContain(region.tex.replace(/^\//, ''));
+    }
   });
 
-  it('填色后徽标消失，且对应裁片填充为所选颜色', () => {
+  it('填色后底色变成所选颜色，门襟与领子同属一个色块', () => {
     const assignments = {
       collar: 'color_001',
       body: 'color_002',
@@ -83,12 +105,23 @@ describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
     const svg = screen.getByTestId('polo-sweater-svg');
     const collar = pieceFor(svg, 'polo-collar');
     expect(colorMap.get('color_001')).toBe('#FFB6C1'); // 契约：color_001=樱花粉
-    expect(fillOf(collar)).toBe('#FFB6C1');
+    expect(colorOf(collar)).toBe('#FFB6C1');
     expect(collar.getAttribute('data-missing')).toBeNull();
     // 门襟与领子同属 collar 色块
-    expect(fillOf(pieceFor(svg, 'polo-placket'))).toBe('#FFB6C1');
+    expect(colorOf(pieceFor(svg, 'polo-placket'))).toBe('#FFB6C1');
     const texts = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent);
     expect(texts.filter((t) => t === '必选')).toHaveLength(0);
+  });
+
+  it('未填色的必填色块标记 data-missing 并显示「必选」徽标', () => {
+    render(
+      <PoloSweaterSVG style={styleDef} assignments={{}} colorMap={colorMap} />,
+    );
+    const svg = screen.getByTestId('polo-sweater-svg');
+    // collar / body / sleeve 三个必填色块各一个徽标
+    const texts = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent);
+    expect(texts.filter((t) => t === '必选')).toHaveLength(3);
+    expect(pieceFor(svg, 'polo-collar').getAttribute('data-missing')).toBe('true');
   });
 
   it('左右袖子同属一个逻辑色块，颜色同步', () => {
@@ -109,8 +142,8 @@ describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
     const r = pieceFor(svg, 'polo-sleeve-right');
     const sleeveHex = colorMap.get('color_003') as string;
     expect(sleeveHex).toMatch(/^#[0-9A-F]{6}$/);
-    expect(fillOf(l)).toBe(sleeveHex);
-    expect(fillOf(r)).toBe(sleeveHex);
+    expect(colorOf(l)).toBe(sleeveHex);
+    expect(colorOf(r)).toBe(sleeveHex);
   });
 
   it('可选色块未指派时跟随衣身 / 袖子颜色', () => {
@@ -127,13 +160,15 @@ describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
       />,
     );
     const svg = screen.getByTestId('polo-sweater-svg');
-    const hem = pieceFor(svg, 'polo-hem-rib');
-    const cuff = pieceFor(svg, 'polo-cuff-rib-left');
-    expect(fillOf(hem)).toBe(colorMap.get('color_002') as string);
-    expect(fillOf(cuff)).toBe(colorMap.get('color_003') as string);
+    expect(colorOf(pieceFor(svg, 'polo-hem-rib'))).toBe(
+      colorMap.get('color_002') as string,
+    );
+    expect(colorOf(pieceFor(svg, 'polo-cuff-rib-left'))).toBe(
+      colorMap.get('color_003') as string,
+    );
   });
 
-  it('底版不再挂照片贴图与混合模式（纯 SVG 填充）', () => {
+  it('印花与领口粉色波浪缝线是独立最上层，不参与换色', () => {
     render(
       <PoloSweaterSVG
         style={styleDef}
@@ -142,15 +177,48 @@ describe('PoloSweaterSVG（纯白底版 + 裁片接缝线）', () => {
         showBadges={false}
       />,
     );
-    const svg = screen.getByTestId('polo-sweater-svg');
-    for (const pathId of Object.keys(SVG_PATH_MAP)) {
-      const piece = pieceFor(svg, pathId);
-      expect(piece.getAttribute('style') ?? '').not.toContain('background');
-      expect(piece.getAttribute('style') ?? '').not.toContain('clip-path');
-      expect(piece.getAttribute('style') ?? '').not.toContain('multiply');
+    const stage = screen.getByTestId('polo-sweater-svg');
+    const children = Array.from(stage.children);
+    const texIndexes = children
+      .map((el, i) =>
+        (el.getAttribute('data-testid') || '').startsWith('block-polo-') ? i : -1,
+      )
+      .filter((i) => i >= 0);
+    const indexOf = (testid: string) =>
+      children.findIndex((el) => el.getAttribute('data-testid') === testid);
+    expect(texIndexes).toHaveLength(8);
+    // 印花与缝线都在所有裁片贴图层之上
+    expect(indexOf('polo-print')).toBeGreaterThan(Math.max(...texIndexes));
+    expect(indexOf('polo-stitch')).toBeGreaterThan(Math.max(...texIndexes));
+    // 它们不携带 --c ⇒ 不参与换色
+    for (const id of ['polo-print', 'polo-stitch']) {
+      const el = stage.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+      expect(el.getAttribute('style') ?? '').not.toContain('--c');
+      const inner = el.querySelector('div') as HTMLElement;
+      expect(inner.style.getPropertyValue('--img')).toMatch(/^url\(/);
     }
-    // 也不再需要 clipPath 定义
-    expect(svg.querySelectorAll('clipPath')).toHaveLength(0);
+  });
+
+  it('预览底色是干净浅灰（不是深灰桌面，也不是纯白底版）', () => {
+    render(
+      <PoloSweaterSVG
+        style={styleDef}
+        assignments={{}}
+        colorMap={colorMap}
+        showBadges={false}
+      />,
+    );
+    const stage = screen.getByTestId('polo-sweater-svg');
+    expect(stage.style.backgroundColor).toBe('rgb(242, 243, 245)');
+    expect(manifest.render.stageBackground).toBe('#F2F3F5');
+  });
+
+  it('数据契约不变：仍是 5 个逻辑色块、assignments 键不动', () => {
+    const ids = Array.from(new Set(styleDef.blocks.map((b) => b.blockId))).sort();
+    expect(ids).toEqual(['body', 'collar', 'cuff_rib', 'hem_rib', 'sleeve']);
+    // 物理区域 → 逻辑色块的映射仍然只有这 5 个 key
+    const blockIds = Array.from(new Set(manifest.regions.map((r) => r.blockId))).sort();
+    expect(blockIds).toEqual(ids);
   });
 
   it('interactive 模式下点击色块回调对应 blockId', () => {

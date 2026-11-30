@@ -316,35 +316,65 @@ async function main() {
     const hitCount = await page.$$eval('[data-testid^="hit-polo-"]', (els) => els.length);
     check('渲染 8 个交互热区', hitCount === 8, `实际 ${hitCount} 条`);
 
-    // 纯白底版：未选色时填充纯白，每片带浅灰接缝线，没有照片贴图
+    // 真实照片贴图管线：每片一个 div，底色 --c / 明暗贴图 --tex / 轮廓遮罩 --mask
     const baseLook = await page.evaluate(() => {
       const pieces = Array.from(document.querySelectorAll('[data-testid^="block-polo-"]'));
       const stage = document.querySelector('[data-testid="polo-sweater-svg"]');
       const cs = stage ? getComputedStyle(stage) : null;
+      const children = Array.from(stage?.children || []);
+      const idx = (id) =>
+        children.findIndex((el) => el.getAttribute('data-testid') === id);
+      const texIndexes = children
+        .map((el, i) =>
+          (el.getAttribute('data-testid') || '').startsWith('block-polo-') ? i : -1,
+        )
+        .filter((i) => i >= 0);
       return {
-        fills: pieces.map((el) => el.getAttribute('fill')),
-        strokes: pieces.map((el) => el.getAttribute('stroke')),
-        widths: pieces.map((el) => el.getAttribute('stroke-width')),
-        images: pieces.map((el) => el.getAttribute('style') ?? '').join('|'),
+        count: pieces.length,
+        colors: pieces.map((el) => (el.style.getPropertyValue('--c') || '').trim()),
+        tex: pieces.map((el) => (el.style.getPropertyValue('--tex') || '').trim()),
+        mask: pieces.map((el) => (el.style.getPropertyValue('--mask') || '').trim()),
+        blend: pieces.map((el) => getComputedStyle(el).backgroundBlendMode),
+        masked: pieces.map((el) => getComputedStyle(el).maskImage),
+        hasPrint: idx('polo-print') >= 0,
+        hasStitch: idx('polo-stitch') >= 0,
+        decorAbove:
+          idx('polo-print') >= 0 &&
+          idx('polo-stitch') >= 0 &&
+          Math.min(idx('polo-print'), idx('polo-stitch')) > Math.max(...texIndexes),
         stageBg: cs ? cs.backgroundColor : null,
       };
     });
+    check('渲染 8 个裁片贴图层', baseLook.count === 8, `实际 ${baseLook.count} 个`);
     check(
-      '底版纯白填充（未选色也是 #FFFFFF）',
-      baseLook.fills.every((f) => f === '#FFFFFF'),
-      `fills=${[...new Set(baseLook.fills)].join(',')}`,
+      '每片底色 --c 为合法 HEX（默认态=实拍图本色，不是纯白底版）',
+      baseLook.colors.length === 8 &&
+        baseLook.colors.every((c) => /^#[0-9A-F]{6}$/i.test(c)) &&
+        !baseLook.colors.includes('#FFFFFF'),
+      baseLook.colors.join(','),
     );
     check(
-      '每片都有浅灰接缝线 #CCCCCC / 1.4px',
-      baseLook.strokes.every((s) => s === '#CCCCCC') && baseLook.widths.every((w) => w === '1.4'),
-      `stroke=${[...new Set(baseLook.strokes)].join(',')} width=${[...new Set(baseLook.widths)].join(',')}`,
+      '每片挂明暗贴图 + 轮廓遮罩（--tex === --mask）',
+      baseLook.tex.every((t) => /^url\(/.test(t)) &&
+        baseLook.mask.every((m, i) => m === baseLook.tex[i]),
+      baseLook.tex[0],
     );
     check(
-      '不再使用照片贴图 / 混合模式 / clip-path',
-      !/background-image|multiply|clip-path/.test(baseLook.images),
-      baseLook.images.slice(0, 80),
+      'background-blend-mode = multiply（颜色 × 真实明暗，纹理与褶皱保留）',
+      baseLook.blend.every((b) => b === 'multiply'),
+      [...new Set(baseLook.blend)].join(','),
     );
-    check('预览底色纯白', baseLook.stageBg === 'rgb(255, 255, 255)', `stage bg=${baseLook.stageBg}`);
+    check(
+      'mask-image 裁出裁片形状',
+      baseLook.masked.every((m) => m && m !== 'none' && m.includes('url(')),
+      (baseLook.masked[0] || '').slice(0, 60),
+    );
+    check(
+      '印花与领口粉色波浪缝线为独立最上层（不参与换色）',
+      baseLook.hasPrint && baseLook.hasStitch && baseLook.decorAbove,
+      `print=${baseLook.hasPrint} stitch=${baseLook.hasStitch} above=${baseLook.decorAbove}`,
+    );
+    check('预览底色为干净浅灰 #F2F3F5', baseLook.stageBg === 'rgb(242, 243, 245)', `stage bg=${baseLook.stageBg}`);
 
     const badges = await page.$$eval('[data-testid="polo-sweater-svg"] text', (els) =>
       els.filter((t) => t.textContent === '必选').length,
@@ -357,11 +387,17 @@ async function main() {
     await page.click('[data-testid="color-picker-overlay"] [data-testid="color-card-color_001"]');
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-svg-path-id="polo-body"]')?.getAttribute('fill') === '#FFB6C1',
+        (
+          document
+            .querySelector('[data-testid="block-polo-body"]')
+            ?.style.getPropertyValue('--c') || ''
+        ).toUpperCase() === '#FFB6C1',
       { timeout: 5000 },
     );
-    const bodyFill = await page.$eval('[data-svg-path-id="polo-body"]', (el) => el.getAttribute('fill'));
-    check('点击色块选色后 SVG 实时换色', bodyFill === '#FFB6C1', `fill=${bodyFill}`);
+    const bodyColor = await page.$eval('[data-testid="block-polo-body"]', (el) =>
+      el.style.getPropertyValue('--c'),
+    );
+    check('点击色块选色后实时换色（--c 底色）', bodyColor.toUpperCase() === '#FFB6C1', `--c=${bodyColor}`);
 
     // 领子另选一色，验证色块之间独立
     await dispatchClick(page, '[data-testid="hit-polo-collar"]');
@@ -369,20 +405,41 @@ async function main() {
     await page.click('[data-testid="color-picker-overlay"] [data-testid="color-card-color_005"]');
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-svg-path-id="polo-collar"]')?.getAttribute('fill') === '#B22222',
+        (
+          document
+            .querySelector('[data-testid="block-polo-collar"]')
+            ?.style.getPropertyValue('--c') || ''
+        ).toUpperCase() === '#B22222',
       { timeout: 5000 },
     );
-    const collarFill = await page.$eval('[data-svg-path-id="polo-collar"]', (el) => el.getAttribute('fill'));
-    const bodyStill = await page.$eval('[data-svg-path-id="polo-body"]', (el) => el.getAttribute('fill'));
-    check('不同色块独立换色', collarFill === '#B22222' && bodyStill === '#FFB6C1', `领=${collarFill} 身=${bodyStill}`);
+    const collarColor = await page.$eval('[data-testid="block-polo-collar"]', (el) =>
+      el.style.getPropertyValue('--c'),
+    );
+    const bodyStill = await page.$eval('[data-testid="block-polo-body"]', (el) =>
+      el.style.getPropertyValue('--c'),
+    );
+    check(
+      '不同色块独立换色',
+      collarColor.toUpperCase() === '#B22222' && bodyStill.toUpperCase() === '#FFB6C1',
+      `领=${collarColor} 身=${bodyStill}`,
+    );
 
     // 可选色块未指派 → 跟随衣身
-    const hemFill = await page.$eval('[data-svg-path-id="polo-hem-rib"]', (el) => el.getAttribute('fill'));
-    check('可选色块未指派时跟随衣身色', hemFill === '#FFB6C1', `下摆=${hemFill}`);
+    const hemColor = await page.$eval('[data-testid="block-polo-hem-rib"]', (el) =>
+      el.style.getPropertyValue('--c'),
+    );
+    check('可选色块未指派时跟随衣身色', hemColor.toUpperCase() === '#FFB6C1', `下摆=${hemColor}`);
 
-    // 必选色块未填 → 保持纯白底（靠「必选」徽标提示，不做灰色占位）
-    const sleeveFill = await page.$eval('[data-svg-path-id="polo-sleeve-left"]', (el) => el.getAttribute('fill'));
-    check('未填色的必选色块保持纯白底', sleeveFill === '#FFFFFF', `袖=${sleeveFill}`);
+    // 必选色块未填 → 用实拍图里该裁片的本色，并标记 data-missing
+    const sleeveLook = await page.$eval('[data-testid="block-polo-sleeve-left"]', (el) => ({
+      color: el.style.getPropertyValue('--c'),
+      missing: el.getAttribute('data-missing'),
+    }));
+    check(
+      '未填色的必选色块用实拍图本色并标记 data-missing',
+      /^#[0-9A-F]{6}$/i.test(sleeveLook.color) && sleeveLook.missing === 'true',
+      `袖=${sleeveLook.color} missing=${sleeveLook.missing}`,
+    );
 
     // ---------------------------------------------------------------- 三
     console.log('\n【三】设置页：配置 / 测试连接 / 同步');
@@ -501,12 +558,12 @@ async function main() {
     await page.waitForSelector('[data-testid="compare-side-0"] svg');
     await page.waitForSelector('[data-testid="compare-side-1"] svg');
     const leftCollar = await page.$eval(
-      '[data-testid="compare-side-0"] [data-svg-path-id="polo-collar"]',
-      (el) => el.getAttribute('fill'),
+      '[data-testid="compare-side-0"] [data-testid="block-polo-collar"]',
+      (el) => el.style.getPropertyValue('--c'),
     );
     const rightCollar = await page.$eval(
-      '[data-testid="compare-side-1"] [data-svg-path-id="polo-collar"]',
-      (el) => el.getAttribute('fill'),
+      '[data-testid="compare-side-1"] [data-testid="block-polo-collar"]',
+      (el) => el.style.getPropertyValue('--c'),
     );
     const collarSet = [leftCollar, rightCollar].sort().join(',');
     check(
