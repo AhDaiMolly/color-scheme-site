@@ -33,7 +33,8 @@ def file_blob(fp: Path) -> str:
     return got
 
 def collect_files(root: Path):
-    ignore = {'.git', 'node_modules', 'dist', '__pycache__', '.pat', 'artifacts'}
+    ignore = {'.git', 'node_modules', 'dist', '__pycache__', '.pat', 'artifacts',
+               'tsconfig.tsbuildinfo', '.DS_Store'}
     entries = []
     for dp, dirs, files in os.walk(root, topdown=True):
         dirs[:] = [d for d in dirs if d not in ignore]
