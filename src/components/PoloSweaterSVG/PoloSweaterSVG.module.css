@@ -82,9 +82,8 @@
   cursor: pointer;
 }
 
-/* 悬停时给一层淡粉描边，提示这片可点 */
+/* 悬停时轻微变亮，提示这片可点（无描边，不破坏真实感） */
 .hit:hover {
-  stroke: rgba(255, 105, 180, 0.55);
-  stroke-width: 2;
-  stroke-linejoin: round;
+  opacity: 0.92;
+  filter: brightness(1.06);
 }

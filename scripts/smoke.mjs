@@ -381,6 +381,22 @@ async function main() {
     );
     check('未填色时必选色块显示「必选」徽标', badges === 3, `${badges} 个`);
 
+    // —— P1-1：原图态样式图上不得有任何粉色描边 ——
+    const strokeDefault = await page.evaluate(() => {
+      const stage = document.querySelector('[data-testid="polo-sweater-svg"]');
+      const html = stage ? stage.innerHTML : '';
+      return {
+        strokeNodes: document.querySelectorAll('[data-testid^="stroke-polo-"]').length,
+        pinkDeep: html.includes('#FF1493'),
+        pinkLight: html.includes('#FF69B4'),
+      };
+    });
+    check(
+      '原图态：样式图无粉色描边（无 stroke-* 节点、无 #FF1493/#FF69B4）',
+      strokeDefault.strokeNodes === 0 && !strokeDefault.pinkDeep && !strokeDefault.pinkLight,
+      `stroke节点=${strokeDefault.strokeNodes} 深粉=${strokeDefault.pinkDeep} 浅粉=${strokeDefault.pinkLight}`,
+    );
+
     // 点衣身色块 → 选色面板 → 选色后 SVG 实时换色
     await dispatchClick(page, '[data-testid="hit-polo-body"]');
     await page.waitForSelector('[data-testid="color-picker-overlay"]');
@@ -398,6 +414,43 @@ async function main() {
       el.style.getPropertyValue('--c'),
     );
     check('点击色块选色后实时换色（--c 底色）', bodyColor.toUpperCase() === '#FFB6C1', `--c=${bodyColor}`);
+
+    // —— P1-1：选中衣身后样式图上仍然不得出现粉色描边 ——
+    const strokeSelected = await page.evaluate(() => {
+      const stage = document.querySelector('[data-testid="polo-sweater-svg"]');
+      const html = stage ? stage.innerHTML : '';
+      const paths = Array.from(stage?.querySelectorAll('path') || []);
+      return {
+        strokeNodes: document.querySelectorAll('[data-testid^="stroke-polo-"]').length,
+        pinkDeep: html.includes('#FF1493'),
+        pinkLight: html.includes('#FF69B4'),
+        strokedPaths: paths.filter((p) => (p.getAttribute('stroke') || 'none') !== 'none').length,
+      };
+    });
+    check(
+      '选中衣身后：样式图仍无粉色描边（无 stroke-*、无带 stroke 的 path）',
+      strokeSelected.strokeNodes === 0 &&
+        strokeSelected.strokedPaths === 0 &&
+        !strokeSelected.pinkDeep &&
+        !strokeSelected.pinkLight,
+      `stroke节点=${strokeSelected.strokeNodes} 带stroke的path=${strokeSelected.strokedPaths} 深粉=${strokeSelected.pinkDeep} 浅粉=${strokeSelected.pinkLight}`,
+    );
+
+    // —— P1-2：编辑页点「看大图」→ 全屏大图 → 可关闭 ——
+    await dispatchClick(page, '[data-testid="editor-expand-preview"]');
+    await page.waitForSelector('[data-testid="image-viewer-overlay"]');
+    await page.waitForSelector('[data-testid="polo-sweater-svg-large"]');
+    const largeCount = await page.$$eval('[data-testid="polo-sweater-svg-large"]', (els) => els.length);
+    check('编辑页「看大图」弹出全屏大图', largeCount === 1, `大图层 ${largeCount} 个`);
+    const largeStroke = await page.$eval('[data-testid="polo-sweater-svg-large"]', (el) =>
+      el.innerHTML.includes('#FF1493') || el.innerHTML.includes('#FF69B4'),
+    );
+    check('大图中同样无粉色描边', largeStroke === false, `含粉色=${largeStroke}`);
+    await dispatchClick(page, '[data-testid="image-viewer-close"]');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="image-viewer-overlay"]'), {
+      timeout: 5000,
+    });
+    check('大图可关闭返回编辑页', (await page.$('[data-testid="image-viewer-overlay"]')) === null);
 
     // 领子另选一色，验证色块之间独立
     await dispatchClick(page, '[data-testid="hit-polo-collar"]');
@@ -539,6 +592,17 @@ async function main() {
     const thumbs = await page.$$eval('[data-testid="scheme-card"] svg', (els) => els.length);
     check('方案列表带 SVG 缩略图', thumbs >= 2, `${thumbs} 个缩略图`);
 
+    // —— P1-2：列表页点缩略图 → 看大图 → 可关闭 ——
+    await dispatchClick(page, '[data-testid="scheme-card"] [data-testid="scheme-thumb"]');
+    await page.waitForSelector('[data-testid="image-viewer-overlay"]');
+    await page.waitForSelector('[data-testid="polo-sweater-svg-large"]');
+    check('方案列表点缩略图弹出大图', (await page.$('[data-testid="polo-sweater-svg-large"]')) !== null);
+    await dispatchClick(page, '[data-testid="image-viewer-close"]');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="image-viewer-overlay"]'), {
+      timeout: 5000,
+    });
+    check('列表大图可关闭', (await page.$('[data-testid="image-viewer-overlay"]')) === null);
+
     const dupIds = await page.$$eval('[data-testid="scheme-list-page"] path[id]', (els) => {
       const ids = els.map((e) => e.id);
       return ids.length - new Set(ids).size;
@@ -571,6 +635,88 @@ async function main() {
       collarSet === '#B22222,#FFB6C1',
       `左领=${leftCollar} 右领=${rightCollar}`,
     );
+
+    // —— P1-2：横屏自动切「两张大图并排」的沉浸对比模式 ——
+    await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 2 });
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="scheme-compare-page"]')?.getAttribute('data-immersive') === 'true',
+      { timeout: 5000 },
+    );
+    const immersive = await page.evaluate(() => {
+      const pageEl = document.querySelector('[data-testid="scheme-compare-page"]');
+      const sides = [0, 1].map((i) => document.querySelector(`[data-testid="compare-side-${i}"]`));
+      const text = pageEl?.textContent || '';
+      return {
+        flag: pageEl?.getAttribute('data-immersive'),
+        sideFlags: sides.map((s) => s?.getAttribute('data-landscape')),
+        sideSvgs: sides.map((s) => (s?.querySelector('svg') ? 1 : 0)),
+        hasExit: !!document.querySelector('[data-testid="immersive-exit"]'),
+        hasDiffTable: text.includes('色块'),
+      };
+    });
+    check(
+      '横屏自动进入沉浸对比（data-immersive=true，两侧均标记横屏）',
+      immersive.flag === 'true' && immersive.sideFlags[0] === 'true' && immersive.sideFlags[1] === 'true',
+      `flag=${immersive.flag} sides=${JSON.stringify(immersive.sideFlags)}`,
+    );
+    check(
+      '横屏沉浸：两张大图并排渲染',
+      immersive.sideSvgs[0] === 1 && immersive.sideSvgs[1] === 1,
+      `左=${immersive.sideSvgs[0]} 右=${immersive.sideSvgs[1]}`,
+    );
+    check(
+      '横屏沉浸：隐藏差异表并提供退出按钮',
+      !immersive.hasDiffTable && immersive.hasExit,
+      `差异表=${immersive.hasDiffTable} 退出按钮=${immersive.hasExit}`,
+    );
+    // 沉浸模式必须真正「只留两张大图」：底部导航隐藏 + 内容铺满全宽
+    const immersiveLayout = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const nav = document.querySelector('[data-testid="bottom-nav"]');
+      const sides = Array.from(
+        document.querySelectorAll('[data-testid="compare-side-0"],[data-testid="compare-side-1"]'),
+      );
+      const svgs = Array.from(document.querySelectorAll('[data-testid^="compare-side-"] svg'));
+      return {
+        bodyClass: document.body.classList.contains('immersive-mode'),
+        mainWidth: main ? Math.round(main.getBoundingClientRect().width) : 0,
+        viewportWidth: window.innerWidth,
+        navHidden: nav ? getComputedStyle(nav).display === 'none' : false,
+        sideCount: sides.length,
+        svgWidths: svgs.map((s) => Math.round(s.getBoundingClientRect().width)),
+        svgHeights: svgs.map((s) => Math.round(s.getBoundingClientRect().height)),
+      };
+    });
+    check(
+      '横屏沉浸：底部导航隐藏且内容铺满全屏宽度',
+      immersiveLayout.bodyClass &&
+        immersiveLayout.navHidden &&
+        immersiveLayout.mainWidth >= immersiveLayout.viewportWidth - 2,
+      `bodyClass=${immersiveLayout.bodyClass} 导航隐藏=${immersiveLayout.navHidden} main宽=${immersiveLayout.mainWidth}/${immersiveLayout.viewportWidth}`,
+    );
+    check(
+      '横屏沉浸：两张大图都撑开（宽度接近半屏）',
+      immersiveLayout.sideCount === 2 &&
+        immersiveLayout.svgWidths.every((w) => w > immersiveLayout.viewportWidth * 0.35),
+      `大图宽=${JSON.stringify(immersiveLayout.svgWidths)} 视口宽=${immersiveLayout.viewportWidth}`,
+    );
+    // 横屏沉浸下点其中一张 → 单张大图
+    await dispatchClick(page, '[data-testid="compare-side-0"] [data-testid="compare-side-thumb"]');
+    await page.waitForSelector('[data-testid="image-viewer-overlay"]', { timeout: 5000 });
+    check('横屏沉浸下点缩略图仍可看单张大图', (await page.$('[data-testid="polo-sweater-svg-large"]')) !== null);
+    await dispatchClick(page, '[data-testid="image-viewer-close"]');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="image-viewer-overlay"]'), {
+      timeout: 5000,
+    });
+    // 退出沉浸 → 恢复常规布局
+    await dispatchClick(page, '[data-testid="immersive-exit"]');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="scheme-compare-page"]')?.getAttribute('data-immersive') === null,
+      { timeout: 5000 },
+    );
+    check('退出横屏沉浸后恢复常规对比布局', (await page.$('[data-testid="immersive-exit"]')) === null);
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+    await sleep(200);
 
     // 复制方案 → 进入编辑页生成副本
     await page.goto(`${baseUrl}#/schemes`, { waitUntil: 'networkidle2' });

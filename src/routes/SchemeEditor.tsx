@@ -13,6 +13,7 @@ import {
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import PoloSweaterSVG from '../components/PoloSweaterSVG';
 import ColorPicker from '../components/ColorPicker';
+import ImageViewer from '../components/ImageViewer';
 import styles from './SchemeEditor.module.css';
 
 type Toast = { kind: 'ok' | 'error' | 'info'; text: string } | null;
@@ -43,6 +44,7 @@ export function SchemeEditor() {
   const [toast, setToast] = useState<Toast>(null);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<{ local: ColorScheme[]; remote: ColorScheme[] } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const colorMap = useMemo(() => buildColorMap(colors), [colors]);
@@ -242,7 +244,19 @@ export function SchemeEditor() {
         />
       </header>
 
-      <div className={styles.previewWrap}>
+      <div
+        className={styles.previewWrap}
+        onClick={(e) => {
+          // 点在色块热区上 = 选色，不触发大图；点空白处 = 看大图
+          const target = e.target as HTMLElement | null;
+          if (target?.closest?.('[data-testid^="hit-polo-"]')) return;
+          setPreviewOpen(true);
+        }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter') setPreviewOpen(true); }}
+        title="点击看大图"
+      >
         <PoloSweaterSVG
           style={styleDef}
           assignments={assignments}
@@ -254,6 +268,19 @@ export function SchemeEditor() {
           }}
           interactive
         />
+        <button
+          type="button"
+          className={styles.expandBtn}
+          onClick={(e) => {
+            e.stopPropagation();
+            setPreviewOpen(true);
+          }}
+          data-testid="editor-expand-preview"
+          aria-label="看大图"
+          title="看大图"
+        >
+          ⤢
+        </button>
       </div>
 
       <p className={styles.hint}>点击图中的色块即可选择颜色</p>
@@ -389,6 +416,16 @@ export function SchemeEditor() {
           </div>
         </div>
       )}
+
+      <ImageViewer open={previewOpen} onClose={() => setPreviewOpen(false)}>
+        <PoloSweaterSVG
+          style={styleDef}
+          assignments={assignments}
+          colorMap={colorMap}
+          showBadges={false}
+          testId="polo-sweater-svg-large"
+        />
+      </ImageViewer>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { loadConfig } from '../services/storage';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import PoloSweaterSVG from '../components/PoloSweaterSVG';
 import SchemeCard from '../components/SchemeCard';
+import ImageViewer from '../components/ImageViewer';
 import styles from './SchemeList.module.css';
 
 export function SchemeList() {
@@ -25,6 +26,7 @@ export function SchemeList() {
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
+  const [viewerSchemeId, setViewerSchemeId] = useState<string | null>(null);
 
   const colorMap = useMemo(() => buildColorMap(colors), [colors]);
 
@@ -136,6 +138,10 @@ export function SchemeList() {
     );
   };
 
+  /** 大图浏览对应的方案预览 */
+  const viewerScheme = viewerSchemeId ? schemes.find((s) => s.schemeId === viewerSchemeId) : null;
+  const viewerStyle = viewerScheme ? styleDefs.find((s) => s.styleId === viewerScheme.styleId) : null;
+
   return (
     <div className={styles.page} data-testid="scheme-list-page">
       <header className={styles.header}>
@@ -199,10 +205,23 @@ export function SchemeList() {
               onEdit={() => navigate(`/editor/${s.schemeId}/${s.styleId}`)}
               onCopy={() => copyScheme(s.schemeId)}
               onDelete={() => deleteScheme(s.schemeId)}
+              onThumbClick={() => setViewerSchemeId(s.schemeId)}
             />
           ))}
         </div>
       )}
+
+      <ImageViewer open={viewerSchemeId !== null} onClose={() => setViewerSchemeId(null)}>
+        {viewerScheme && viewerStyle && (
+          <PoloSweaterSVG
+            style={viewerStyle}
+            assignments={viewerScheme.assignments}
+            colorMap={colorMap}
+            showBadges={false}
+            testId="polo-sweater-svg-large"
+          />
+        )}
+      </ImageViewer>
     </div>
   );
 }

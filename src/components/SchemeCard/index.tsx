@@ -12,6 +12,7 @@ export interface SchemeCardProps {
   onDelete?: () => void;
   showCheckbox?: boolean;
   onToggleSelect?: () => void;
+  onThumbClick?: () => void;
 }
 
 export function SchemeCard({
@@ -25,6 +26,7 @@ export function SchemeCard({
   onDelete,
   showCheckbox = false,
   onToggleSelect,
+  onThumbClick,
 }: SchemeCardProps) {
   return (
     <div
@@ -44,7 +46,18 @@ export function SchemeCard({
         />
       )}
 
-      <div className={styles.thumb} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={styles.thumb}
+        onClick={(e) => {
+          e.stopPropagation();
+          onThumbClick?.();
+        }}
+        role={onThumbClick ? 'button' : undefined}
+        tabIndex={onThumbClick ? 0 : undefined}
+        onKeyDown={onThumbClick ? (e) => { if (e.key === 'Enter') onThumbClick(); } : undefined}
+        title="点击看大图"
+        data-testid="scheme-thumb"
+      >
         {thumbnail ?? <div className={styles.thumbPlaceholder}>无预览</div>}
       </div>
 

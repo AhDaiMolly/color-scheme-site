@@ -46,6 +46,24 @@ body {
   margin: 0 auto;
 }
 
+/* 横屏沉浸对比模式（body.immersive-mode 由 SchemeCompare 切换）：
+ * 解除 560px 内容宽度上限、铺满全屏、并隐藏底部导航，只留两张大图。 */
+body.immersive-mode,
+body.immersive-mode #root,
+body.immersive-mode .app-root {
+  background: #1a1a1a;
+}
+
+body.immersive-mode .app-main {
+  max-width: none;
+  margin: 0;
+  background: #1a1a1a;
+}
+
+body.immersive-mode .app-bottom-nav {
+  display: none;
+}
+
 /* iOS standalone：顶部安全区 */
 @supports (-webkit-touch-callout: none) {
   .app-root {

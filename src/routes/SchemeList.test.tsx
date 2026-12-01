@@ -230,3 +230,132 @@ describe('双方案并排对比（AC-P7 / AC-P8）', () => {
     expect(leftHex).not.toBe(rightHex);
   });
 });
+
+describe('看大图 + 横屏对比（本次新增）', () => {
+  /** 用可控的 matchMedia 模拟屏幕方向 */
+  function stubOrientation(isLandscape: boolean) {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        media: query,
+        get matches() {
+          return query.includes('orientation: landscape') ? isLandscape : false;
+        },
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+
+  it('点击方案缩略图弹出大图，可关闭', async () => {
+    mockRemote(SCHEMES);
+    stubOrientation(false);
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/schemes']}>
+          <Routes>
+            <Route path="/schemes" element={<SchemeList />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByTestId('scheme-card')).toHaveLength(2));
+
+    // 初始没有大图层
+    expect(screen.queryByTestId('image-viewer-overlay')).toBeNull();
+
+    // 点缩略图 → 弹大图
+    const thumb = screen.getAllByTestId('scheme-card')[0].querySelector(
+      '[title="点击看大图"]',
+    ) as HTMLElement;
+    expect(thumb).toBeTruthy();
+    fireEvent.click(thumb);
+    await waitFor(() => expect(screen.getByTestId('image-viewer-overlay')).toBeTruthy());
+    expect(screen.getByTestId('polo-sweater-svg-large')).toBeTruthy();
+
+    // 关闭 → 回到列表
+    fireEvent.click(screen.getByTestId('image-viewer-close'));
+    await waitFor(() => expect(screen.queryByTestId('image-viewer-overlay')).toBeNull());
+  });
+
+  it('竖屏时对比页保持常规布局（表格可见）', async () => {
+    mockRemote(SCHEMES);
+    stubOrientation(false);
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/compare/scheme_a/scheme_b']}>
+          <SchemeList />
+          <Routes>
+            <Route path="/compare/:leftId/:rightId" element={<SchemeCompare />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('compare-side-0').querySelector('svg')).not.toBeNull();
+    });
+    const page = screen.getByTestId('scheme-compare-page');
+    expect(page.getAttribute('data-immersive')).toBeNull();
+    // 竖屏没有退出按钮
+    expect(screen.queryByTestId('immersive-exit')).toBeNull();
+    // 常规布局下色差表格可见
+    expect(page.textContent).toContain('色块');
+  });
+
+  it('横屏时自动进入沉浸对比：隐藏标题/表格，只并排两张大图', async () => {
+    mockRemote(SCHEMES);
+    stubOrientation(true);
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/compare/scheme_a/scheme_b']}>
+          <SchemeList />
+          <Routes>
+            <Route path="/compare/:leftId/:rightId" element={<SchemeCompare />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('compare-side-0').querySelector('svg')).not.toBeNull();
+    });
+
+    const page = screen.getByTestId('scheme-compare-page');
+    expect(page.getAttribute('data-immersive')).toBe('true');
+    // 两张并排大图都在
+    expect(screen.getByTestId('compare-side-0').querySelector('svg')).not.toBeNull();
+    expect(screen.getByTestId('compare-side-1').querySelector('svg')).not.toBeNull();
+    // 沉浸模式下不渲染色差表格与标题栏
+    expect(page.textContent).not.toContain('色块');
+    // 有退出按钮
+    expect(screen.getByTestId('immersive-exit')).toBeTruthy();
+  });
+
+  it('横屏沉浸模式下点缩略图仍可看单张大图', async () => {
+    mockRemote(SCHEMES);
+    stubOrientation(true);
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/compare/scheme_a/scheme_b']}>
+          <SchemeList />
+          <Routes>
+            <Route path="/compare/:leftId/:rightId" element={<SchemeCompare />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('compare-side-0').querySelector('svg')).not.toBeNull();
+    });
+    const side = screen.getByTestId('compare-side-0');
+    const thumb = side.querySelector('[title="点击看大图"]') as HTMLElement;
+    expect(thumb).toBeTruthy();
+    fireEvent.click(thumb);
+    await waitFor(() => expect(screen.getByTestId('image-viewer-overlay')).toBeTruthy());
+    expect(screen.getByTestId('polo-sweater-svg-large')).toBeTruthy();
+  });
+});

@@ -46,6 +46,35 @@
   padding: 8px 12px 4px;
   max-width: 340px;
   margin: 0 auto;
+  cursor: pointer;
+  position: relative;
+}
+.previewWrap:active {
+  transform: scale(0.98);
+}
+
+/* 「看大图」按钮：叠在预览图右下角 */
+.expandBtn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.expandBtn:active {
+  background: rgba(0, 0, 0, 0.68);
 }
 
 .hint {

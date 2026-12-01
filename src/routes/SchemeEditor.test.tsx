@@ -213,4 +213,40 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('点「看大图」按钮弹出大图，可关闭', async () => {
+    renderEditor();
+    expect(screen.queryByTestId('image-viewer-overlay')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('editor-expand-preview'));
+    await waitFor(() => expect(screen.getByTestId('image-viewer-overlay')).toBeTruthy());
+    expect(screen.getByTestId('polo-sweater-svg-large')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('image-viewer-close'));
+    await waitFor(() => expect(screen.queryByTestId('image-viewer-overlay')).toBeNull());
+  });
+
+  it('点色块只开选色面板，不会误开大图', async () => {
+    renderEditor();
+    const svg = screen.getByTestId('polo-sweater-svg');
+    const body = svg.querySelector('[data-testid="hit-polo-body"]') as SVGPathElement;
+    fireEvent.click(body);
+    await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+    // 大图没有被顺带打开
+    expect(screen.queryByTestId('image-viewer-overlay')).toBeNull();
+  });
+
+  it('样式图上不再有粉色描边（选中色块也不描边）', async () => {
+    renderEditor();
+    const svg = screen.getByTestId('polo-sweater-svg');
+    // 选中衣身
+    const body = svg.querySelector('[data-testid="hit-polo-body"]') as SVGPathElement;
+    fireEvent.click(body);
+    await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+
+    const after = screen.getByTestId('polo-sweater-svg');
+    expect(after.querySelector('[data-testid^="stroke-polo-"]')).toBeNull();
+    expect(after.innerHTML).not.toContain('#FF1493');
+    expect(after.innerHTML).not.toContain('#FF69B4');
+  });
 });

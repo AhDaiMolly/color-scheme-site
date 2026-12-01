@@ -4,7 +4,7 @@
 // 每次发布必须递增版本号：SW 脚本字节变化才会触发 install，
 // 而 install 会用新版本资源重建缓存、activate 会清理旧缓存。
 // 只换产物不换这里，老用户会一直命中旧 index.html（cache-first）。
-const CACHE_NAME = 'color-scheme-v3';
+const CACHE_NAME = 'color-scheme-v4';
 const BASE = '/color-scheme-site/';
 
 const PRECACHE_URLS = [

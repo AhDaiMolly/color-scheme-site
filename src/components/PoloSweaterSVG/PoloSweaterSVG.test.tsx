@@ -254,7 +254,7 @@ describe('PoloSweaterSVG（实拍照片贴图 + multiply 换色）', () => {
     expect(onBlockClick).not.toHaveBeenCalled();
   });
 
-  it('选中色块时描边加粗为粉色', () => {
+  it('样式图上不再有粉色描边（选中 / 必填未填都不描边）', () => {
     render(
       <PoloSweaterSVG
         style={styleDef}
@@ -265,12 +265,42 @@ describe('PoloSweaterSVG（实拍照片贴图 + multiply 换色）', () => {
       />,
     );
     const svg = screen.getByTestId('polo-sweater-svg');
-    const stroke = svg.querySelector('[data-testid="stroke-polo-body"]') as SVGPathElement;
-    expect(stroke.getAttribute('stroke')).toBe('#FF1493');
-    expect(stroke.getAttribute('stroke-width')).toBe('3');
-    // 必填未填的色块用浅粉虚线描边
-    const collarStroke = svg.querySelector('[data-testid="stroke-polo-collar"]') as SVGPathElement;
-    expect(collarStroke.getAttribute('stroke')).toBe('#FF69B4');
-    expect(collarStroke.getAttribute('stroke-dasharray')).toBe('6 4');
+    // 描边层整个消失：没有任何 stroke-* 元素
+    expect(svg.querySelector('[data-testid^="stroke-polo-"]')).toBeNull();
+    // 也不能有任何粉色（#FF1493 / #FF69B4）出现在 SVG 属性里
+    const markup = svg.innerHTML;
+    expect(markup).not.toContain('#FF1493');
+    expect(markup).not.toContain('#FF69B4');
+  });
+
+  it('SVG 覆盖层里没有任何 <path> 带 stroke（热区也不描边）', () => {
+    render(
+      <PoloSweaterSVG
+        style={styleDef}
+        assignments={{}}
+        colorMap={colorMap}
+        selectedBlockId="body"
+        interactive
+      />,
+    );
+    const svg = screen.getByTestId('polo-sweater-svg');
+    const paths = Array.from(svg.querySelectorAll('path'));
+    expect(paths.length).toBeGreaterThan(0);
+    for (const p of paths) {
+      // 热区 fill=transparent、stroke=none，不产生可见轮廓
+      expect(p.getAttribute('fill')).toBe('transparent');
+      expect(p.getAttribute('stroke')).toBe('none');
+    }
+  });
+
+  it('必选徽标改为中性灰（不喧宾夺主）', () => {
+    render(
+      <PoloSweaterSVG style={styleDef} assignments={{}} colorMap={colorMap} />,
+    );
+    const svg = screen.getByTestId('polo-sweater-svg');
+    const texts = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent);
+    expect(texts.filter((t) => t === '必选')).toHaveLength(3);
+    const badgeText = svg.querySelector('text') as SVGTextElement;
+    expect(badgeText.getAttribute('fill')).toBe('#888888');
   });
 });

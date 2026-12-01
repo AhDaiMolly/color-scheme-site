@@ -140,6 +140,8 @@ export interface PoloSweaterSVGProps {
   interactive?: boolean;
   showBadges?: boolean;
   className?: string;
+  /** 测试标记：大图浏览场景用独立 testid，避免与页面内预览混淆 */
+  testId?: string;
 }
 
 export function PoloSweaterSVG({
@@ -151,6 +153,7 @@ export function PoloSweaterSVG({
   interactive = false,
   showBadges = true,
   className,
+  testId = 'polo-sweater-svg',
 }: PoloSweaterSVGProps) {
   /** 逻辑 blockId → 已解析的颜色（hex 或 null=必选未填） */
   const resolved = useMemo(() => {
@@ -191,7 +194,7 @@ export function PoloSweaterSVG({
     <div
       className={`${styles.stage} ${className ?? ''}`}
       style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, backgroundColor: STAGE_BG }}
-      data-testid="polo-sweater-svg"
+      data-testid={testId}
       role="img"
       aria-label={`${style.name} 配色预览`}
     >
@@ -273,31 +276,7 @@ export function PoloSweaterSVG({
           );
         })}
 
-        {/* 选中 / 必填未填 的描边 */}
-        {orderedRegions.map((region) => {
-          const blockId = region.blockId;
-          const fill = resolved.get(blockId) ?? null;
-          const missing = fill === null;
-          const isSelected = selectedBlockId === blockId;
-          if (!missing && !isSelected) return null;
-          return (
-            <path
-              key={`stroke-${region.id}`}
-              d={region.contour}
-              fill="none"
-              stroke={isSelected ? '#FF1493' : '#FF69B4'}
-              strokeWidth={isSelected ? 3 : 2}
-              strokeDasharray={missing && !isSelected ? '6 4' : undefined}
-              strokeLinejoin="round"
-              pointerEvents="none"
-              data-testid={`stroke-${region.svgPathId}`}
-              data-svg-path-id={region.svgPathId}
-              data-block-id={blockId}
-            />
-          );
-        })}
-
-        {/* 「必选」提示徽标（每个逻辑色块只提示一次） */}
+        {/* 「必选」提示徽标（每个逻辑色块只提示一次）—— 中性灰，不喧宾夺主 */}
         {showBadges &&
           Array.from(requiredBlocks).map((blockId) => {
             if (resolved.get(blockId)) return null;
@@ -311,16 +290,16 @@ export function PoloSweaterSVG({
                   width="60"
                   height="30"
                   rx="15"
-                  fill="#FFF0F5"
-                  stroke="#FF69B4"
-                  strokeWidth="2"
+                  fill="rgba(255,255,255,0.85)"
+                  stroke="#C0C0C0"
+                  strokeWidth="1.5"
                 />
                 <text
                   x={pos.x}
                   y={pos.y + 6}
                   textAnchor="middle"
                   fontSize="20"
-                  fill="#FF1493"
+                  fill="#888888"
                   fontWeight="600"
                 >
                   必选

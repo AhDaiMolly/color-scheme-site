@@ -33,6 +33,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+}
+.thumb:active {
+  transform: scale(0.96);
 }
 
 .thumbPlaceholder {

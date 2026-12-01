@@ -10,7 +10,7 @@ const ITEMS = [
 
 export function BottomNav() {
   return (
-    <nav className={styles.nav} data-testid="bottom-nav">
+    <nav className={`${styles.nav} app-bottom-nav`} data-testid="bottom-nav">
       {ITEMS.map((item) => (
         <NavLink
           key={item.to}
