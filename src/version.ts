@@ -3,8 +3,8 @@
  *
  * 用途：
  *  - 设置页显示「当前版本号」，方便用户/支持人员核对手机上跑的是不是最新包；
- *  - SW 的缓存版本号写在 sw.js 里（CACHE_NAME = 'color-scheme-v5'），
- *    这里的 APP_VERSION 用同一个序号（v5），改版本时两处一起改。
+ *  - SW 的缓存版本号写在 sw.js 里（CACHE_NAME = 'color-scheme-v6'），
+ *    这里的 APP_VERSION 用同一个序号（v6），改版本时两处一起改。
  */
-export const APP_VERSION = 'v5';
-export const APP_VERSION_LABEL = '2.0.0';
+export const APP_VERSION = 'v6';
+export const APP_VERSION_LABEL = '2.0.1';

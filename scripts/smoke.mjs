@@ -316,64 +316,61 @@ async function main() {
     const hitCount = await page.$$eval('[data-testid^="hit-polo-"]', (els) => els.length);
     check('渲染 8 个交互热区', hitCount === 8, `实际 ${hitCount} 条`);
 
-    // 真实照片贴图管线：每片一个 div，底色 --c / 明暗贴图 --tex / 轮廓遮罩 --mask
+    // Canvas 2D 合成管线：唯一视觉层是 canvas，样式图 DOM 不含 blend/mask/clip-path
     const baseLook = await page.evaluate(() => {
       const pieces = Array.from(document.querySelectorAll('[data-testid^="block-polo-"]'));
       const stage = document.querySelector('[data-testid="polo-sweater-svg"]');
       const cs = stage ? getComputedStyle(stage) : null;
-      const children = Array.from(stage?.children || []);
-      const idx = (id) =>
-        children.findIndex((el) => el.getAttribute('data-testid') === id);
-      const texIndexes = children
-        .map((el, i) =>
-          (el.getAttribute('data-testid') || '').startsWith('block-polo-') ? i : -1,
-        )
-        .filter((i) => i >= 0);
+      const canvas = stage ? stage.querySelector('canvas[data-testid="polo-canvas"]') : null;
+      const html = stage ? stage.innerHTML : '';
+      // 统计整棵子树里是否残留旧的 CSS 合成写法
+      const blendNodes = Array.from(stage?.querySelectorAll('*') || []).filter((el) => {
+        const s2 = getComputedStyle(el);
+        return (
+          (s2.backgroundBlendMode && s2.backgroundBlendMode !== 'normal') ||
+          (s2.webkitBackgroundBlendMode && s2.webkitBackgroundBlendMode !== 'normal') ||
+          (s2.maskImage && s2.maskImage !== 'none') ||
+          (s2.webkitMaskImage && s2.webkitMaskImage !== 'none') ||
+          (s2.clipPath && s2.clipPath !== 'none')
+        );
+      }).length;
       return {
         count: pieces.length,
-        colors: pieces.map((el) => (el.style.getPropertyValue('--c') || '').trim()),
-        tex: pieces.map((el) => (el.style.getPropertyValue('--tex') || '').trim()),
-        mask: pieces.map((el) => (el.style.getPropertyValue('--mask') || '').trim()),
-        blend: pieces.map((el) => getComputedStyle(el).backgroundBlendMode),
-        masked: pieces.map((el) => getComputedStyle(el).maskImage),
-        hasPrint: idx('polo-print') >= 0,
-        hasStitch: idx('polo-stitch') >= 0,
-        decorAbove:
-          idx('polo-print') >= 0 &&
-          idx('polo-stitch') >= 0 &&
-          Math.min(idx('polo-print'), idx('polo-stitch')) > Math.max(...texIndexes),
+        colors: pieces.map((el) => el.getAttribute('data-color') || ''),
+        tex: pieces.map((el) => el.getAttribute('data-tex') || ''),
+        probes: pieces.map((el) => el.getAttribute('data-probe') || ''),
+        hasCanvas: !!canvas,
+        canvasW: canvas ? canvas.width : 0,
+        canvasH: canvas ? canvas.height : 0,
+        engine: stage ? stage.getAttribute('data-render-engine') : null,
+        blendNodes,
+        hasPrint: !!stage?.querySelector('[data-testid="polo-print"]'),
+        hasStitch: !!stage?.querySelector('[data-testid="polo-stitch"]'),
         stageBg: cs ? cs.backgroundColor : null,
       };
     });
-    check('渲染 8 个裁片贴图层', baseLook.count === 8, `实际 ${baseLook.count} 个`);
+    check('样式图唯一视觉层是 <canvas>（无贴图 div 管线）', baseLook.hasCanvas && baseLook.canvasW > 0, `canvas=${baseLook.canvasW}x${baseLook.canvasH}`);
     check(
-      '每片底色 --c 为合法 HEX（默认态=实拍图本色，不是纯白底版）',
-      baseLook.colors.length === 8 &&
+      '样式图 DOM 不含 blend / mask / clip-path（WebKit 不依赖的写法全部移除）',
+      baseLook.blendNodes === 0,
+      `残留合成节点=${baseLook.blendNodes}`,
+    );
+    check(
+      '8 片裁片元信息齐全（data-color / data-tex / data-probe）',
+      baseLook.count === 8 &&
+        baseLook.colors.length === 8 &&
         baseLook.colors.every((c) => /^#[0-9A-F]{6}$/i.test(c)) &&
-        !baseLook.colors.includes('#FFFFFF'),
+        !baseLook.colors.includes('#FFFFFF') &&
+        baseLook.tex.every((t) => t.endsWith('.png')) &&
+        baseLook.probes.every((p) => /^\d+,\d+$/.test(p)),
       baseLook.colors.join(','),
     );
     check(
-      '每片挂明暗贴图 + 轮廓遮罩（--tex === --mask）',
-      baseLook.tex.every((t) => /^url\(/.test(t)) &&
-        baseLook.mask.every((m, i) => m === baseLook.tex[i]),
-      baseLook.tex[0],
+      '旧印花 / 缝线装饰层已彻底移除',
+      baseLook.hasPrint === false && baseLook.hasStitch === false,
+      `print=${baseLook.hasPrint} stitch=${baseLook.hasStitch}`,
     );
-    check(
-      'background-blend-mode = multiply（颜色 × 真实明暗，纹理与褶皱保留）',
-      baseLook.blend.every((b) => b === 'multiply'),
-      [...new Set(baseLook.blend)].join(','),
-    );
-    check(
-      'mask-image 裁出裁片形状',
-      baseLook.masked.every((m) => m && m !== 'none' && m.includes('url(')),
-      (baseLook.masked[0] || '').slice(0, 60),
-    );
-    check(
-      '印花与领口粉色波浪缝线为独立最上层（不参与换色）',
-      baseLook.hasPrint && baseLook.hasStitch && baseLook.decorAbove,
-      `print=${baseLook.hasPrint} stitch=${baseLook.hasStitch} above=${baseLook.decorAbove}`,
-    );
+    check('Canvas 2D 渲染引擎自检通过（data-render-engine=canvas）', baseLook.engine === 'canvas', `engine=${baseLook.engine}`);
     check('预览底色为干净浅灰 #F2F3F5', baseLook.stageBg === 'rgb(242, 243, 245)', `stage bg=${baseLook.stageBg}`);
 
     const badges = await page.$$eval('[data-testid="polo-sweater-svg"] text', (els) =>
@@ -406,14 +403,37 @@ async function main() {
         (
           document
             .querySelector('[data-testid="block-polo-body"]')
-            ?.style.getPropertyValue('--c') || ''
+            ?.getAttribute('data-color') || ''
         ).toUpperCase() === '#FFB6C1',
       { timeout: 5000 },
     );
     const bodyColor = await page.$eval('[data-testid="block-polo-body"]', (el) =>
-      el.style.getPropertyValue('--c'),
+      el.getAttribute('data-color'),
     );
-    check('点击色块选色后实时换色（--c 底色）', bodyColor.toUpperCase() === '#FFB6C1', `--c=${bodyColor}`);
+    check('点击色块选色后实时换色（data-color）', bodyColor.toUpperCase() === '#FFB6C1', `data-color=${bodyColor}`);
+
+    // Canvas 实际像素：衣身选色后，canvas 上该点的像素必须是「樱花粉被明暗压暗」而不是底色/白
+    const bodyPixel = await page.evaluate(() => {
+      const stage = document.querySelector('[data-testid="polo-sweater-svg"]');
+      const canvas = stage?.querySelector('canvas[data-testid="polo-canvas"]');
+      if (!canvas) return null;
+      const ctx = canvas.getContext('2d');
+      const meta = document.querySelector('[data-testid="block-polo-body"]');
+      const [px, py] = (meta?.getAttribute('data-probe') || '0,0').split(',').map(Number);
+      const dpr = canvas.width / 1280;
+      const d = ctx.getImageData(Math.round(px * dpr), Math.round(py * dpr), 1, 1).data;
+      return { r: d[0], g: d[1], b: d[2], a: d[3] };
+    });
+    check(
+      'canvas 实际像素已按选色合成（樱花粉色相、非底色非白）',
+      !!bodyPixel &&
+        bodyPixel.a > 200 &&
+        bodyPixel.r >= bodyPixel.g &&
+        Math.abs(bodyPixel.g - bodyPixel.b) <= 16 &&
+        bodyPixel.r >= 150 &&
+        !(Math.abs(bodyPixel.r - 242) <= 3 && Math.abs(bodyPixel.g - 243) <= 3 && Math.abs(bodyPixel.b - 245) <= 3),
+      bodyPixel ? `rgb(${bodyPixel.r},${bodyPixel.g},${bodyPixel.b})` : '无 canvas',
+    );
 
     // —— P1-1：选中衣身后样式图上仍然不得出现粉色描边 ——
     const strokeSelected = await page.evaluate(() => {
@@ -461,15 +481,15 @@ async function main() {
         (
           document
             .querySelector('[data-testid="block-polo-collar"]')
-            ?.style.getPropertyValue('--c') || ''
+            ?.getAttribute('data-color') || ''
         ).toUpperCase() === '#B22222',
       { timeout: 5000 },
     );
     const collarColor = await page.$eval('[data-testid="block-polo-collar"]', (el) =>
-      el.style.getPropertyValue('--c'),
+      el.getAttribute('data-color'),
     );
     const bodyStill = await page.$eval('[data-testid="block-polo-body"]', (el) =>
-      el.style.getPropertyValue('--c'),
+      el.getAttribute('data-color'),
     );
     check(
       '不同色块独立换色',
@@ -479,13 +499,13 @@ async function main() {
 
     // 可选色块未指派 → 跟随衣身
     const hemColor = await page.$eval('[data-testid="block-polo-hem-rib"]', (el) =>
-      el.style.getPropertyValue('--c'),
+      el.getAttribute('data-color'),
     );
     check('可选色块未指派时跟随衣身色', hemColor.toUpperCase() === '#FFB6C1', `下摆=${hemColor}`);
 
     // 必选色块未填 → 用实拍图里该裁片的本色，并标记 data-missing
     const sleeveLook = await page.$eval('[data-testid="block-polo-sleeve-left"]', (el) => ({
-      color: el.style.getPropertyValue('--c'),
+      color: el.getAttribute('data-color'),
       missing: el.getAttribute('data-missing'),
     }));
     check(
@@ -506,6 +526,18 @@ async function main() {
     await page.waitForSelector('[data-testid="settings-message"]');
     const saveMsg = await page.$eval('[data-testid="settings-message"]', (el) => el.textContent?.trim() || '');
     check('设置页可保存 PAT 与仓库配置', saveMsg.includes('配置已保存'), saveMsg);
+
+    // —— 渲染引擎 + 版本号（真机问题诊断入口）——
+    const diag = await page.evaluate(() => ({
+      engine: document.querySelector('[data-testid="render-engine"]')?.textContent?.trim() || '',
+      version: document.querySelector('[data-testid="app-version"]')?.textContent?.trim() || '',
+    }));
+    check(
+      '设置页展示「渲染引擎：canvas」（真机诊断入口）',
+      /canvas/.test(diag.engine),
+      diag.engine,
+    );
+    check('设置页展示当前版本号 v6', /v6/.test(diag.version), diag.version);
 
     const stored = await page.evaluate(() => ({
       token: localStorage.getItem('cs.github.token'),
@@ -623,11 +655,11 @@ async function main() {
     await page.waitForSelector('[data-testid="compare-side-1"] svg');
     const leftCollar = await page.$eval(
       '[data-testid="compare-side-0"] [data-testid="block-polo-collar"]',
-      (el) => el.style.getPropertyValue('--c'),
+      (el) => el.getAttribute('data-color'),
     );
     const rightCollar = await page.$eval(
       '[data-testid="compare-side-1"] [data-testid="block-polo-collar"]',
-      (el) => el.style.getPropertyValue('--c'),
+      (el) => el.getAttribute('data-color'),
     );
     const collarSet = [leftCollar, rightCollar].sort().join(',');
     check(

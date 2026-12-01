@@ -127,16 +127,43 @@ def apply_overrides(lab: np.ndarray, sil: np.ndarray) -> np.ndarray:
 
 
 def smooth_labels(lab: np.ndarray, sil: np.ndarray, k: int = 9) -> np.ndarray:
-    """中值平滑标签图（消除 watershed 锯齿），并把平滑出的 0 值补回最近标签。"""
+    """中值平滑标签图（消除 watershed 锯齿），并把平滑出的 0 值补回最近标签。
+
+    注意：最近邻只在「真实区域标签」(1..N) 中选取。若把背景标签(9)也算作已知，
+    剪影内的空洞会被背景标签填上，随后又被清零成新的缝隙。
+    """
     med = cv2.medianBlur(lab.astype(np.uint8), k).astype(np.int32)
     holes = (med == 0) & (sil > 0)
     if holes.any():
-        known = (med > 0) | (sil == 0)
-        _, (iy, ix) = ndimage.distance_transform_edt(~known, return_indices=True)
+        valid = (med >= 1) & (med <= len(NAMES))
+        _, (iy, ix) = ndimage.distance_transform_edt(~valid, return_indices=True)
         med[holes] = med[iy[holes], ix[holes]]
     back = (sil == 0) & (med != len(NAMES) + 1)
     med[back] = len(NAMES) + 1
     return med
+
+
+def fill_gaps(lab: np.ndarray, sil: np.ndarray) -> np.ndarray:
+    """把剪影内未被任何区域认领的像素归给最近的区域标签。
+
+    没有这一步，换色时会在裁片之间露出照片原色（白条），看起来像"贴纸拼贴"。
+
+    最近邻同样只在「真实区域标签」中选取：把背景当作已知会让靠边的未分配像素
+    取到背景标签(0)，再被兜底逻辑统统塞给衣身，导致衣身标签外扩、抢走袖口/下摆。
+    """
+    out = lab.copy()
+    unassigned = (out == 0) & (sil > 0)
+    if not unassigned.any():
+        return out
+    valid = out > 0
+    _, (iy, ix) = ndimage.distance_transform_edt(~valid, return_indices=True)
+    out[unassigned] = out[iy[unassigned], ix[unassigned]]
+    # 补齐后仍为 0 的（理论上不会发生）回退给衣身
+    still = (out == 0) & (sil > 0)
+    if still.any():
+        print(f"  [warn] 兜底分配给衣身 {int(still.sum())} px")
+        out[still] = IDX["body"]
+    return out
 
 
 def contour_path(mask: np.ndarray, eps: float = 3.0) -> str:
@@ -175,6 +202,10 @@ def main() -> int:
     lab = smooth_labels(lab, sil)
     lab[lab > len(NAMES)] = 0     # 背景
     lab[sil == 0] = 0
+    # 剪影内的空洞（分水岭边界、中值平滑副作用）归给最近区域，消除换色白缝
+    gaps_before = int(((lab == 0) & (sil > 0)).sum())
+    lab = fill_gaps(lab, sil)
+    print(f"  gap fill: {gaps_before} px -> {int(((lab == 0) & (sil > 0)).sum())} px")
 
     masks = {nm: lab == IDX[nm] for nm in NAMES}
     for nm in NAMES:

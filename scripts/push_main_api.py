@@ -70,13 +70,14 @@ def main():
     print(f'Final tree: {final_tree}')
 
     commit = api('POST', '/git/commits', {
-        'message': 'refactor: Canvas 2D 合成换色方案 — WebKit 安全 + 自检降级\n\n'
-                   '- 全量重写 PoloSweaterSVG: CSS blend/mask/clip-path → Canvas 2D\n'
-                   '- 运行时 getImageData 自检 → 失败自动降级纯色填充\n'
-                   '- 渲染引擎状态暴露到 Settings + APP_VERSION v5\n'
-                   '- SW v5: skipWaiting + clients.claim + navigate network-first\n'
-                   '- 新样式图 watershed 分割 → 8 区域 RGBA\n'
-                   '- 单元测试 80/80 通过',
+        'message': 'fix: 修复换色后裁片之间露出白缝（缝隙填充 + 最近邻归属修正）\n\n'
+                   '- build_polo_assets: 剪影内未认领像素按最近区域标签填充（19320 px → 0）\n'
+                   '- 修正 fill_gaps/smooth_labels：最近邻只在真实区域标签中选取，\n'
+                   '  不再把背景当已知（原先导致靠边像素回退给衣身、衣身标签外扩抢走袖口）\n'
+                   '- 重新生成 8 张 RGBA 贴图 + poloRegions.json（衣身 bbox 1222x771 → 555x623）\n'
+                   '- 冒烟脚本同步为 Canvas 管线断言（66/66）\n'
+                   '- SW CACHE_NAME v5 → v6，APP_VERSION v6（2.0.1）\n'
+                   '- 单元测试 80/80 通过，tsc/build/check:token 通过',
         'tree': final_tree,
         'parents': [parent_sha],
     })
