@@ -15,14 +15,19 @@ import styles from './PoloSweaterSVG.module.css';
  * 实现细节）。本版只用 Canvas 2D —— iOS Safari 10 起就稳定支持
  * `globalCompositeOperation`，不依赖任何 CSS 混合 / 遮罩 / 裁形。
  *
- * 合成流程（每片裁片）
- * -------------------
+ * 合成流程（每片裁片 → 透明图层 → 舞台）
+ * --------------------------------------
  *   1. 离屏 canvas 先 fillRect(用户选色)
- *   2. globalCompositeOperation = 'multiply'，把灰度明暗贴图画上去
+ *   2. globalCompositeOperation = 'multiply'，把**明暗贴图**（_shade.png）画上去
  *        ⇒ 选色 × 真实布面明暗（褶皱、受光面都保留）
- *   3. globalCompositeOperation = 'destination-in'，把同一张贴图再画一次
- *        ⇒ 用它的 alpha 通道裁出精确裁片形状
- *   4. 把离屏结果 drawImage 到舞台 canvas（舞台底色为浅灰）
+ *        ※ 必须是 A=255 的不透明明暗贴图：源 alpha 参与 multiply 会把颜色冲淡
+ *   3. globalCompositeOperation = 'destination-in'，把**软蒙版**（_mask.png）画一次
+ *        ⇒ 用它的 alpha 裁出裁片形状（泊松软蒙版，Σα=1）
+ *   4. 把离屏结果以 'lighter' 叠加到**透明图层**上
+ *        ※ 顺序 source-over 会让覆盖率 1−Π(1−αᵣ)<1 ⇒ 浅灰舞台底从接缝漏出
+ *          ⇒ 每条接缝出现 1px 白线（用户两次看到的「描边」）
+ *        ※ 'lighter' 加法叠加 + Σα=1 ⇒ 接缝处不漏底、也不过曝
+ *   5. 图层以 source-over 合成到舞台 canvas（舞台底色为浅灰）
  *
  * 自检与降级
  * ----------
@@ -56,8 +61,10 @@ interface RegionEntry {
   bbox: Box;
   /** 画布坐标系下的区域轮廓（点击热区用） */
   contour: string;
-  /** 明暗贴图（相对 public/）：RGB=明暗系数，A=裁片蒙版 */
+  /** 泊松软蒙版（相对 public/）：RGB=255，A=软蒙版 alpha（destination-in 用） */
   tex: string;
+  /** 泊松明暗贴图（相对 public/）：RGB=明暗系数，A=255 不透明（multiply 用） */
+  texShade: string;
   /** 贴图在画布里的位置与尺寸 */
   texBox: Box;
   /** 裁片本色（未指派颜色、或降级为纯色时的回退色） */
@@ -348,10 +355,14 @@ export function PoloSweaterSVG({
     ctx.fillStyle = STAGE_BG;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // 先把 8 张贴图全部加载完（任何一张失败 ⇒ 整体走降级，避免半张图）
-    let images: HTMLImageElement[];
+    // 先把 8 张「明暗贴图」+ 8 张「软蒙版」全部加载完（任何一张失败 ⇒ 整体走降级）
+    let shadeImages: HTMLImageElement[];
+    let maskImages: HTMLImageElement[];
     try {
-      images = await Promise.all(orderedRegions.map((r) => loadImage(assetUrl(r.tex))));
+      [shadeImages, maskImages] = await Promise.all([
+        Promise.all(orderedRegions.map((r) => loadImage(assetUrl(r.texShade)))),
+        Promise.all(orderedRegions.map((r) => loadImage(assetUrl(r.tex)))),
+      ]);
     } catch (err) {
       ctx.fillStyle = STAGE_BG;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
@@ -366,20 +377,29 @@ export function PoloSweaterSVG({
       return;
     }
 
-    // 离屏合成画布（复用一个，逐片擦除重画）
+    // 离屏合成画布（逐片擦除重画）+ 透明图层（各片加法叠加）
     const off = document.createElement('canvas');
     off.width = pxW;
     off.height = pxH;
     const offCtx = off.getContext('2d');
+    const layer = document.createElement('canvas');
+    layer.width = pxW;
+    layer.height = pxH;
+    const layerCtx = layer.getContext('2d');
 
-    for (let i = 0; i < orderedRegions.length; i += 1) {
-      const region = orderedRegions[i];
-      const img = images[i];
-      const color = hexToRgb(regionColors.get(region.id) ?? region.defaultColor) ?? [255, 255, 255];
-      const colorCss = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
-      const box = region.texBox;
+    if (offCtx && layerCtx) {
+      layerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // 'lighter' = 预乘加法；配合构建期保证的 Σα=1 ⇒ 接缝不漏底、不过曝
+      layerCtx.globalCompositeOperation = 'lighter';
 
-      if (offCtx) {
+      for (let i = 0; i < orderedRegions.length; i += 1) {
+        const region = orderedRegions[i];
+        const shadeImg = shadeImages[i];
+        const maskImg = maskImages[i];
+        const color = hexToRgb(regionColors.get(region.id) ?? region.defaultColor) ?? [255, 255, 255];
+        const colorCss = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+        const box = region.texBox;
+
         offCtx.setTransform(1, 0, 0, 1, 0, 0);
         offCtx.globalCompositeOperation = 'source-over';
         offCtx.clearRect(0, 0, pxW, pxH);
@@ -387,20 +407,25 @@ export function PoloSweaterSVG({
         // 1) 选色打底
         offCtx.fillStyle = colorCss;
         offCtx.fillRect(box.x, box.y, box.w, box.h);
-        // 2) 乘上真实明暗
+        // 2) 乘上真实明暗（明暗贴图 A=255，multiply 不衰减颜色）
         offCtx.globalCompositeOperation = 'multiply';
-        offCtx.drawImage(img, box.x, box.y, box.w, box.h);
-        // 3) 用贴图 alpha 裁出裁片形状
+        offCtx.drawImage(shadeImg, box.x, box.y, box.w, box.h);
+        // 3) 用软蒙版 alpha 裁出裁片形状（泊松软蒙版）
         offCtx.globalCompositeOperation = 'destination-in';
-        offCtx.drawImage(img, box.x, box.y, box.w, box.h);
+        offCtx.drawImage(maskImg, box.x, box.y, box.w, box.h);
         offCtx.globalCompositeOperation = 'source-over';
 
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(off, 0, 0, CANVAS_W, CANVAS_H);
-      } else {
-        // 离屏画布都拿不到（极罕见）⇒ 直接平铺
+        layerCtx.drawImage(off, 0, 0, CANVAS_W, CANVAS_H);
+      }
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(layer, 0, 0, CANVAS_W, CANVAS_H);
+    } else {
+      // 离屏画布都拿不到（极罕见）⇒ 直接平铺
+      for (const r of orderedRegions) {
+        const colorCss = regionColors.get(r.id) ?? r.defaultColor;
         ctx.fillStyle = colorCss;
-        paintFlat(ctx, region, colorCss, null, STAGE_BG);
+        paintFlat(ctx, r, colorCss, null, STAGE_BG);
       }
     }
 
@@ -429,7 +454,7 @@ export function PoloSweaterSVG({
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       for (const r of orderedRegions) {
         ctx.fillStyle = regionColors.get(r.id) ?? r.defaultColor;
-        paintFlat(ctx, r, regionColors.get(r.id) ?? r.defaultColor, images[orderedRegions.indexOf(r)] ?? null, STAGE_BG);
+        paintFlat(ctx, r, regionColors.get(r.id) ?? r.defaultColor, maskImages[orderedRegions.indexOf(r)] ?? null, STAGE_BG);
       }
       setEngine('flat');
       setEngineReason(fail);

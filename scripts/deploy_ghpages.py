@@ -56,10 +56,10 @@ def main():
     final_tree = r['sha']
     print(f'Tree: {final_tree}')
 
-    msg = ('chore: 发布 v5 — Canvas 2D 合成换色（WebKit 安全）+ SW v5\n\n'
-           '- sw.js CACHE_NAME 递增至 color-scheme-v5\n'
-           '- navigate 请求改为 network-first，避免旧 index.html 长期驻留\n'
-           '- 样式图贴图改为 Canvas 2D 合成，去除 print/stitch 装饰层')
+    msg = ('chore: 发布 v8 — 泊松换色 + 缝线吸附 + 轮廓样条平滑 + SW v8\n\n'
+           '- sw.js CACHE_NAME 递增至 color-scheme-v8\n'
+           '- 8 组 _shade/_mask 贴图与 poloRegions.json 随资源更新\n'
+           '- 零描边、Canvas 2D 合成、设置页渲染引擎诊断保持不变')
     commit = api('POST', '/git/commits', {'message': msg, 'tree': final_tree,
                                           'parents': [parent] if parent else []})
     new_sha = commit['sha']

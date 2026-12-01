@@ -9,28 +9,29 @@
       "blockId": "collar",
       "svgPathId": "polo-collar",
       "bbox": {
-        "x": 358,
+        "x": 352,
         "y": 102,
-        "w": 295,
-        "h": 197
+        "w": 350,
+        "h": 178
       },
-      "contour": "M 389 112 L 376 132 L 373 149 L 358 158 L 368 173 L 364 187 L 371 191 L 369 198 L 387 268 L 422 251 L 438 251 L 475 235 L 509 235 L 531 248 L 532 265 L 541 275 L 553 272 L 581 298 L 622 228 L 640 221 L 652 190 L 651 182 L 614 127 L 587 108 L 407 102 Z",
-      "tex": "polo/collar.png",
+      "contour": "M 352 172 L 385 255 L 394 263 L 454 234 L 455 228 L 439 216 L 442 189 L 452 167 L 472 158 L 531 160 L 562 175 L 576 201 L 580 264 L 591 279 L 602 276 L 611 257 L 628 241 L 701 209 L 653 191 L 614 127 L 581 107 L 403 103 L 386 116 L 376 132 L 373 149 L 364 151 Z",
+      "tex": "polo/collar_mask.png",
+      "texShade": "polo/collar_shade.png",
       "texBox": {
-        "x": 357,
+        "x": 352,
         "y": 102,
-        "w": 297,
-        "h": 198
+        "w": 350,
+        "h": 178
       },
       "defaultColor": "#FEFEFE",
       "tone": {
-        "lo": 155.0,
+        "lo": 162.0,
         "ref": 254.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 560,
-        "y": 179
+        "x": 402,
+        "y": 180
       }
     },
     {
@@ -38,28 +39,29 @@
       "blockId": "collar",
       "svgPathId": "polo-placket",
       "bbox": {
-        "x": 455,
-        "y": 235,
-        "w": 81,
-        "h": 194
+        "x": 467,
+        "y": 238,
+        "w": 55,
+        "h": 172
       },
-      "contour": "M 475 236 L 473 245 L 458 249 L 458 424 L 462 428 L 527 428 L 531 424 L 531 273 L 535 270 L 531 250 L 509 236 Z",
-      "tex": "polo/placket.png",
+      "contour": "M 483 238 L 471 247 L 467 257 L 472 394 L 480 407 L 499 409 L 512 395 L 513 318 L 521 261 L 514 244 L 504 239 Z",
+      "tex": "polo/placket_mask.png",
+      "texShade": "polo/placket_shade.png",
       "texBox": {
-        "x": 454,
-        "y": 234,
-        "w": 83,
-        "h": 196
+        "x": 467,
+        "y": 238,
+        "w": 55,
+        "h": 172
       },
-      "defaultColor": "#FDFAF8",
+      "defaultColor": "#FCFBF9",
       "tone": {
-        "lo": 155.0,
+        "lo": 162.0,
         "ref": 254.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 495,
-        "y": 274
+        "x": 494,
+        "y": 266
       }
     },
     {
@@ -68,27 +70,28 @@
       "svgPathId": "polo-body",
       "bbox": {
         "x": 174,
-        "y": 188,
-        "w": 554,
-        "h": 621
+        "y": 158,
+        "w": 593,
+        "h": 613
       },
-      "contour": "M 364 188 L 365 197 L 356 222 L 339 234 L 331 233 L 328 243 L 302 264 L 318 271 L 323 283 L 336 287 L 331 300 L 318 304 L 327 466 L 316 478 L 367 486 L 394 531 L 397 544 L 379 583 L 371 587 L 318 570 L 310 563 L 290 520 L 295 494 L 252 524 L 236 516 L 221 521 L 214 554 L 174 584 L 175 677 L 215 716 L 238 727 L 318 728 L 369 734 L 388 741 L 418 736 L 451 737 L 460 744 L 510 748 L 523 743 L 528 757 L 547 764 L 578 755 L 595 767 L 604 765 L 619 771 L 631 767 L 634 804 L 638 808 L 699 807 L 713 789 L 727 743 L 726 445 L 717 419 L 700 401 L 666 402 L 660 398 L 659 353 L 651 335 L 637 324 L 639 305 L 633 297 L 611 294 L 600 282 L 599 268 L 581 299 L 553 273 L 544 277 L 536 271 L 532 273 L 531 426 L 460 428 L 457 249 L 473 244 L 474 240 L 465 239 L 438 252 L 422 252 L 387 269 L 368 198 L 370 191 Z",
-      "tex": "polo/body.png",
+      "contour": "M 249 194 L 253 214 L 267 240 L 272 269 L 288 272 L 317 267 L 334 287 L 332 297 L 318 308 L 314 319 L 315 377 L 326 426 L 326 451 L 320 465 L 295 486 L 303 493 L 345 504 L 362 513 L 375 530 L 377 552 L 371 560 L 346 567 L 321 584 L 265 546 L 251 519 L 242 519 L 224 541 L 211 567 L 184 583 L 174 584 L 178 682 L 195 689 L 225 715 L 244 725 L 512 748 L 543 761 L 578 758 L 613 770 L 636 744 L 665 725 L 690 693 L 703 694 L 736 711 L 766 574 L 760 573 L 749 558 L 742 536 L 748 487 L 736 452 L 742 415 L 730 401 L 695 401 L 679 394 L 664 372 L 640 303 L 609 288 L 602 278 L 591 280 L 583 274 L 575 201 L 561 175 L 545 165 L 525 160 L 483 158 L 455 165 L 447 176 L 444 199 L 440 202 L 440 216 L 456 228 L 455 234 L 395 264 L 384 255 L 351 172 Z",
+      "tex": "polo/body_mask.png",
+      "texShade": "polo/body_shade.png",
       "texBox": {
         "x": 174,
-        "y": 187,
-        "w": 555,
-        "h": 623
+        "y": 158,
+        "w": 593,
+        "h": 613
       },
-      "defaultColor": "#FBFAF8",
+      "defaultColor": "#FCFBF9",
       "tone": {
-        "lo": 173.0,
+        "lo": 170.3,
         "ref": 252.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 562,
-        "y": 586
+        "x": 550,
+        "y": 578
       }
     },
     {
@@ -97,27 +100,28 @@
       "svgPathId": "polo-sleeve-left",
       "bbox": {
         "x": 58,
-        "y": 160,
-        "w": 310,
-        "h": 424
+        "y": 194,
+        "w": 276,
+        "h": 390
       },
-      "contour": "M 357 160 L 354 171 L 264 189 L 160 220 L 133 218 L 128 222 L 58 446 L 115 487 L 173 520 L 174 583 L 213 554 L 221 520 L 236 515 L 248 523 L 254 522 L 292 493 L 297 495 L 300 484 L 306 479 L 316 480 L 315 476 L 326 466 L 317 304 L 322 299 L 331 299 L 335 287 L 323 284 L 318 272 L 301 264 L 327 243 L 331 232 L 339 233 L 357 219 L 367 173 Z",
-      "tex": "polo/sleeve_left.png",
+      "contour": "M 248 194 L 160 220 L 129 220 L 71 414 L 58 444 L 60 450 L 115 487 L 173 520 L 174 583 L 184 582 L 212 565 L 223 541 L 238 522 L 252 517 L 258 491 L 265 482 L 295 485 L 319 465 L 325 451 L 325 426 L 314 377 L 313 319 L 317 308 L 331 297 L 333 287 L 317 268 L 288 273 L 271 269 L 266 240 L 252 214 Z",
+      "tex": "polo/sleeve_left_mask.png",
+      "texShade": "polo/sleeve_left_shade.png",
       "texBox": {
         "x": 58,
-        "y": 159,
-        "w": 311,
-        "h": 426
+        "y": 194,
+        "w": 276,
+        "h": 390
       },
-      "defaultColor": "#F9F8F7",
+      "defaultColor": "#F6F5F3",
       "tone": {
-        "lo": 197.0,
+        "lo": 197.7,
         "ref": 253.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 202,
-        "y": 396
+        "x": 199,
+        "y": 387
       }
     },
     {
@@ -125,28 +129,29 @@
       "blockId": "sleeve",
       "svgPathId": "polo-sleeve-right",
       "bbox": {
-        "x": 599,
-        "y": 187,
-        "w": 596,
-        "h": 553
+        "x": 602,
+        "y": 210,
+        "w": 602,
+        "h": 384
       },
-      "contour": "M 600 267 L 601 282 L 611 293 L 633 296 L 640 305 L 638 324 L 652 335 L 660 353 L 661 398 L 702 401 L 718 419 L 726 439 L 727 739 L 753 645 L 774 531 L 797 531 L 882 555 L 1094 593 L 1116 604 L 1111 532 L 1103 522 L 1118 507 L 1132 502 L 1142 515 L 1157 511 L 1189 526 L 1192 523 L 1194 489 L 1155 460 L 1069 409 L 873 309 L 842 284 L 814 279 L 745 241 L 697 207 L 651 191 L 641 221 L 623 228 Z",
-      "tex": "polo/sleeve_right.png",
+      "contour": "M 607 265 L 602 277 L 605 283 L 631 295 L 644 307 L 660 360 L 675 389 L 688 399 L 721 398 L 741 409 L 744 427 L 737 452 L 749 481 L 743 536 L 750 558 L 762 573 L 767 572 L 773 532 L 797 531 L 882 555 L 1091 593 L 1097 579 L 1108 571 L 1155 565 L 1173 557 L 1187 537 L 1194 511 L 1203 503 L 1183 479 L 1104 429 L 873 309 L 842 284 L 814 279 L 745 241 L 702 210 L 628 242 Z",
+      "tex": "polo/sleeve_right_mask.png",
+      "texShade": "polo/sleeve_right_shade.png",
       "texBox": {
-        "x": 598,
-        "y": 186,
-        "w": 597,
-        "h": 555
+        "x": 602,
+        "y": 210,
+        "w": 602,
+        "h": 384
       },
       "defaultColor": "#FEFDFD",
       "tone": {
-        "lo": 197.0,
+        "lo": 197.7,
         "ref": 253.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 839,
-        "y": 424
+        "x": 857,
+        "y": 431
       }
     },
     {
@@ -154,28 +159,29 @@
       "blockId": "cuff_rib",
       "svgPathId": "polo-cuff-rib-left",
       "bbox": {
-        "x": 291,
-        "y": 480,
-        "w": 106,
-        "h": 107
+        "x": 252,
+        "y": 482,
+        "w": 125,
+        "h": 102
       },
-      "contour": "M 304 481 L 291 520 L 311 563 L 318 569 L 376 585 L 396 537 L 372 492 L 364 486 Z",
-      "tex": "polo/cuff_left.png",
+      "contour": "M 260 489 L 252 518 L 258 536 L 314 581 L 325 582 L 344 567 L 374 556 L 374 530 L 356 510 L 308 496 L 294 486 L 267 482 Z",
+      "tex": "polo/cuff_left_mask.png",
+      "texShade": "polo/cuff_left_shade.png",
       "texBox": {
-        "x": 290,
-        "y": 479,
-        "w": 108,
-        "h": 109
+        "x": 252,
+        "y": 482,
+        "w": 125,
+        "h": 102
       },
-      "defaultColor": "#F9F7F5",
+      "defaultColor": "#FAF8F7",
       "tone": {
-        "lo": 194.7,
+        "lo": 198.3,
         "ref": 254.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 341,
-        "y": 526
+        "x": 320,
+        "y": 538
       }
     },
     {
@@ -183,28 +189,29 @@
       "blockId": "cuff_rib",
       "svgPathId": "polo-cuff-rib-right",
       "bbox": {
-        "x": 1104,
-        "y": 490,
-        "w": 176,
-        "h": 154
+        "x": 1092,
+        "y": 504,
+        "w": 188,
+        "h": 140
       },
-      "contour": "M 1118 508 L 1104 523 L 1112 532 L 1119 596 L 1115 605 L 1164 619 L 1213 643 L 1244 614 L 1268 574 L 1279 573 L 1279 554 L 1267 553 L 1206 515 L 1194 490 L 1193 523 L 1189 527 L 1157 512 L 1142 516 L 1132 503 Z",
-      "tex": "polo/cuff_right.png",
+      "contour": "M 1279 554 L 1267 553 L 1206 515 L 1203 504 L 1195 511 L 1188 537 L 1173 558 L 1155 566 L 1108 572 L 1098 579 L 1092 593 L 1125 610 L 1169 621 L 1213 643 L 1244 614 L 1268 574 L 1279 573 Z",
+      "tex": "polo/cuff_right_mask.png",
+      "texShade": "polo/cuff_right_shade.png",
       "texBox": {
-        "x": 1103,
-        "y": 489,
-        "w": 177,
-        "h": 155
+        "x": 1092,
+        "y": 504,
+        "w": 188,
+        "h": 140
       },
-      "defaultColor": "#FEFEFE",
+      "defaultColor": "#FFFEFE",
       "tone": {
-        "lo": 194.7,
+        "lo": 198.3,
         "ref": 254.0,
-        "model": "ratio"
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 1204,
-        "y": 577
+        "x": 1206,
+        "y": 589
       }
     },
     {
@@ -214,26 +221,27 @@
       "bbox": {
         "x": 172,
         "y": 683,
-        "w": 530,
+        "w": 565,
         "h": 190
       },
-      "contour": "M 178 683 L 178 721 L 174 723 L 172 741 L 180 755 L 186 785 L 187 829 L 343 814 L 477 818 L 600 844 L 678 872 L 701 807 L 638 809 L 633 804 L 631 768 L 623 772 L 604 766 L 595 768 L 578 756 L 547 765 L 528 758 L 523 744 L 510 749 L 460 745 L 451 738 L 418 737 L 388 742 L 369 735 L 318 729 L 238 728 L 219 720 Z",
-      "tex": "polo/hem.png",
+      "contour": "M 172 741 L 180 755 L 186 785 L 187 829 L 343 814 L 477 818 L 600 844 L 678 872 L 701 805 L 713 789 L 736 712 L 703 695 L 690 694 L 669 722 L 636 745 L 625 762 L 613 771 L 578 759 L 543 762 L 512 749 L 244 726 L 225 716 L 195 690 L 178 683 L 178 721 L 174 723 Z",
+      "tex": "polo/hem_mask.png",
+      "texShade": "polo/hem_shade.png",
       "texBox": {
         "x": 172,
-        "y": 682,
-        "w": 530,
-        "h": 191
+        "y": 683,
+        "w": 565,
+        "h": 190
       },
-      "defaultColor": "#F8F8F6",
+      "defaultColor": "#FCFBFA",
       "tone": {
-        "lo": 195.7,
-        "ref": 250.0,
-        "model": "ratio"
+        "lo": 198.0,
+        "ref": 252.7,
+        "model": "ratio-poisson"
       },
       "probe": {
-        "x": 232,
-        "y": 774
+        "x": 233,
+        "y": 773
       }
     }
   ],
@@ -242,9 +250,9 @@
     "mode": "canvas-multiply",
     "engine": "canvas2d",
     "stageBackground": "#F2F3F5",
-    "overlapPx": 1,
+    "overlapPx": 0,
     "shrinkPx": 2,
     "darkCap": 0.4,
-    "note": "Canvas 2D 合成：每片 RGBA（RGB=明暗系数，A=裁片蒙版）；运行时 fillRect(选色) → globalCompositeOperation='multiply' 画贴图 → 'destination-in' 再画一次以裁形。不依赖 background-blend-mode / mask-image / clip-path。样式图上不绘制任何描边或轮廓线。"
+    "note": "Canvas 2D 合成：每片两张贴图 —— _shade.png（RGB=泊松明暗系数，A=255 不透明，multiply 用）与 _mask.png（A=泊松软蒙版，destination-in 用）。运行时 fillRect(选色) → globalCompositeOperation='multiply' 画 shade → 'destination-in' 画 mask。两张贴图分开是为了避免 multiply 时源 alpha 衰减，旧版单贴图方案在裁片边界会产生 1px 暗线（形似描边）。不依赖 background-blend-mode / mask-image / clip-path；样式图上零描边。"
   }
 }

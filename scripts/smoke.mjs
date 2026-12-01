@@ -537,7 +537,7 @@ async function main() {
       /canvas/.test(diag.engine),
       diag.engine,
     );
-    check('设置页展示当前版本号 v6', /v6/.test(diag.version), diag.version);
+    check('设置页展示当前版本号 v8（2.0.3）', /v8/.test(diag.version), diag.version);
 
     const stored = await page.evaluate(() => ({
       token: localStorage.getItem('cs.github.token'),

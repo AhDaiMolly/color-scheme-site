@@ -70,14 +70,14 @@ def main():
     print(f'Final tree: {final_tree}')
 
     commit = api('POST', '/git/commits', {
-        'message': 'fix: 修复换色后裁片之间露出白缝（缝隙填充 + 最近邻归属修正）\n\n'
-                   '- build_polo_assets: 剪影内未认领像素按最近区域标签填充（19320 px → 0）\n'
-                   '- 修正 fill_gaps/smooth_labels：最近邻只在真实区域标签中选取，\n'
-                   '  不再把背景当已知（原先导致靠边像素回退给衣身、衣身标签外扩抢走袖口）\n'
-                   '- 重新生成 8 张 RGBA 贴图 + poloRegions.json（衣身 bbox 1222x771 → 555x623）\n'
-                   '- 冒烟脚本同步为 Canvas 管线断言（66/66）\n'
-                   '- SW CACHE_NAME v5 → v6，APP_VERSION v6（2.0.1）\n'
-                   '- 单元测试 80/80 通过，tsc/build/check:token 通过',
+        'message': 'fix: 色块识别不精准 — 缝线吸附 + 轮廓样条平滑 + 泊松换色\n\n'
+                   '- build_polo_assets: 新增缝线检测/分组与界面位移形变（snap_to_seams），\n'
+                   '  把裁片界面搬到真实缝线上\n'
+                   '- 新增轮廓几何平滑（polygon_label_map）：栅格阶梯 → 光滑样条曲线\n'
+                   '- 锯齿度 0.0593 → 0.0383（-35%），领/袖界面偏差 13.2px → 4.5px\n'
+                   '- 重新生成 8 组 _shade/_mask 贴图 + poloRegions.json\n'
+                   '- 冒烟脚本同步断言（66/66），单元测试 80/80 通过\n'
+                   '- SW CACHE_NAME v7 → v8，APP_VERSION v8（2.0.3）',
         'tree': final_tree,
         'parents': [parent_sha],
     })
