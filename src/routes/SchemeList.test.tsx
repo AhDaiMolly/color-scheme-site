@@ -223,8 +223,8 @@ describe('双方案并排对比（AC-P7 / AC-P8）', () => {
     const leftCollar = left.querySelector('[data-testid="block-polo-collar"]') as HTMLElement;
     const rightCollar = right.querySelector('[data-testid="block-polo-collar"]') as HTMLElement;
     // 方案A collar=color_001（樱花粉 FFB6C1）、方案B collar=color_003（樱桃红 FF0000）
-    const leftHex = leftCollar.style.getPropertyValue('--c').toUpperCase();
-    const rightHex = rightCollar.style.getPropertyValue('--c').toUpperCase();
+    const leftHex = (leftCollar.getAttribute('data-color') || '').toUpperCase();
+    const rightHex = (rightCollar.getAttribute('data-color') || '').toUpperCase();
     expect(leftHex).toBe('#' + hexOf('color_001'));
     expect(rightHex).toBe('#' + hexOf('color_003'));
     expect(leftHex).not.toBe(rightHex);

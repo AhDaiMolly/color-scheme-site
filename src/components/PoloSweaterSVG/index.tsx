@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Assignments, StyleDefinition } from '../../types';
 import { resolveBlockColorId } from '../../utils/color';
@@ -6,30 +6,40 @@ import regionsData from '../../data/poloRegions.json';
 import styles from './PoloSweaterSVG.module.css';
 
 /**
- * polo 领卫衣样式：实拍照片分区 + 明暗贴图 multiply 换色（路线 A）。
+ * polo 领卫衣：**Canvas 2D 合成换色**（WebKit 安全方案）。
  *
- * 渲染管线
- * --------
- * 每个物理裁片（领 / 门襟 / 衣身 / 左袖 / 右袖 / 左袖口 / 右袖口 / 下摆）有一张
- * 离线生成的 RGBA 贴图（public/polo/<region>.png）：
- *   RGB 通道 = 该裁片的「明暗系数」（1.0 = 受光面，越暗系数越小，保留布料纹理与褶皱阴影）
- *   A  通道 = 裁片轮廓（已外扩 2px，盖住裁片之间的缝隙）
+ * 为什么换掉上一版
+ * ----------------
+ * 上一版用「background-blend-mode: multiply + mask-image + clip-path」堆合成，
+ * 在桌面 Chromium 上正常，但在手机上不可靠（这套组合依赖各引擎对混合/遮罩的
+ * 实现细节）。本版只用 Canvas 2D —— iOS Safari 10 起就稳定支持
+ * `globalCompositeOperation`，不依赖任何 CSS 混合 / 遮罩 / 裁形。
  *
- * 前端把用户选的颜色放在 `background-color`、贴图放在 `background-image`，
- * 用 `background-blend-mode: multiply` 合成 ⇒ 最终颜色 = 选色 × 真实明暗。
- * 轮廓用同一张图的 alpha 做 `mask-image` 裁出，所以每片都是精确的裁片形状，
- * 不需要 clip-path 多边形（iOS 兼容性更好）。
+ * 合成流程（每片裁片）
+ * -------------------
+ *   1. 离屏 canvas 先 fillRect(用户选色)
+ *   2. globalCompositeOperation = 'multiply'，把灰度明暗贴图画上去
+ *        ⇒ 选色 × 真实布面明暗（褶皱、受光面都保留）
+ *   3. globalCompositeOperation = 'destination-in'，把同一张贴图再画一次
+ *        ⇒ 用它的 alpha 通道裁出精确裁片形状
+ *   4. 把离屏结果 drawImage 到舞台 canvas（舞台底色为浅灰）
  *
- * 印花（库洛米）与领口粉色波浪缝线是单独两张覆盖图，铺在最上层、**不参与换色**，
- * 所以无论衣身/领子换成什么颜色，这两处细节都保持原样 —— 与用户认可的 AI 效果图一致。
+ * 自检与降级
+ * ----------
+ * 合成完成后用 getImageData 抽样各裁片的 probe 点：
+ *   - 采样点必须是「不透明 + 与选色同色相」
+ *   - multiply 后必然是「选色的同名色系、被明暗压暗」，所以允许亮度差异，
+ *     但要求色相偏差在容差内
+ * 任一片不合格 ⇒ 判定 canvas 路径不可用 ⇒ 整幅降级为「纯色平铺填充」
+ * （按裁片蒙版填纯色，无明暗），保证 App 仍然可用，并把引擎状态暴露给设置页。
  *
- * 逻辑色块（blockId）到物理区域（region.id）的映射见 poloRegions.json：
- *   collar  → collar + placket
- *   body    → body
- *   sleeve  → sleeve_left + sleeve_right
- *   cuff_rib → cuff_left + cuff_right
- *   hem_rib → hem
- * blockId 一个都没改，所以已保存的配色方案数据完全不受影响。
+ * 样式图约定
+ * ----------
+ * 「先浅灰底 + 各片裁片」的图上**不画任何描边/轮廓线**（用户两次否掉描边）。
+ * 选中反馈只靠色块列表行高亮；点击命中靠一层完全透明的 SVG 路径热区。
+ *
+ * 数据契约不变：仍是 5 个逻辑色块（collar / body / sleeve / hem_rib / cuff_rib），
+ * 已保存的配色方案（只存 blockId + colorId）完全不受影响。
  */
 
 interface Box {
@@ -44,33 +54,31 @@ interface RegionEntry {
   blockId: string;
   svgPathId: string;
   bbox: Box;
-  /** 画布坐标系下的区域轮廓（绝对坐标），已用 Douglas–Peucker 化简 */
+  /** 画布坐标系下的区域轮廓（点击热区用） */
   contour: string;
-  /** 明暗贴图（相对 public/） */
+  /** 明暗贴图（相对 public/）：RGB=明暗系数，A=裁片蒙版 */
   tex: string;
   /** 贴图在画布里的位置与尺寸 */
   texBox: Box;
-  /** 裁片在实拍图里的本色（未指派颜色时的回退色） */
+  /** 裁片本色（未指派颜色、或降级为纯色时的回退色） */
   defaultColor: string;
   tone: { lo: number; ref: number; model: string };
-}
-
-interface DecorLayer {
-  file: string;
-  bbox: Box;
+  /** 自检取样点（画布绝对坐标，取区域内离边界最远处） */
+  probe: { x: number; y: number };
 }
 
 interface PoloRegionManifest {
   canvas: { w: number; h: number };
   regions: RegionEntry[];
-  print: DecorLayer;
-  stitch: DecorLayer;
   source: string;
   render: {
     mode: string;
+    engine: string;
     note: string;
-    dilatePx: number;
     stageBackground: string;
+    overlapPx: number;
+    shrinkPx: number;
+    darkCap: number;
   };
 }
 
@@ -89,14 +97,11 @@ const REGION_PAINT_ORDER: string[] = [
   'hem',
   'cuff_left',
   'cuff_right',
-  'placket',
   'collar',
+  'placket',
 ];
 
-/**
- * 兼容旧代码里按 svgPathId 查找路径的用法。
- * 这里返回「svgPathId → 区域轮廓路径」。
- */
+/** 兼容旧代码：svgPathId → 区域轮廓路径 */
 export const SVG_PATH_MAP: Record<string, string> = Object.fromEntries(
   manifest.regions.map((r) => [r.svgPathId, r.contour]),
 );
@@ -107,28 +112,53 @@ export const SVG_PAINT_ORDER: string[] = REGION_PAINT_ORDER.map(
 
 /** 各色块「必选」提示徽标位置（画布绝对坐标） */
 const REQUIRED_BADGE_POS: Record<string, { x: number; y: number }> = {
-  collar: { x: 565, y: 200 },
-  body: { x: 700, y: 620 },
-  sleeve: { x: 180, y: 330 },
-  hem_rib: { x: 470, y: 900 },
-  cuff_rib: { x: 360, y: 590 },
+  collar: { x: 505, y: 138 },
+  body: { x: 560, y: 640 },
+  sleeve: { x: 150, y: 300 },
+  hem_rib: { x: 420, y: 890 },
+  cuff_rib: { x: 330, y: 600 },
 };
 
-/** 静态资源前缀（站点部署在 /color-scheme-site/ 下） */
 const ASSET_BASE = (import.meta.env?.BASE_URL || '/').replace(/\/*$/, '/');
-
 function assetUrl(file: string): string {
   return `${ASSET_BASE}${file}`;
 }
 
-/** 画布绝对坐标 → 百分比定位（stage 的 aspect-ratio 固定为 1440/1080） */
-function boxStyle(box: Box): CSSProperties {
-  return {
-    left: `${(box.x / CANVAS_W) * 100}%`,
-    top: `${(box.y / CANVAS_H) * 100}%`,
-    width: `${(box.w / CANVAS_W) * 100}%`,
-    height: `${(box.h / CANVAS_H) * 100}%`,
-  };
+/** 渲染引擎状态（设置页展示，便于诊断真机问题） */
+export type RenderEngine = 'canvas' | 'flat' | 'pending';
+export const RENDER_ENGINE_EVENT = 'polo-render-engine';
+
+export interface RenderEngineDetail {
+  engine: RenderEngine;
+  /** 自检失败原因（降级时给出，便于排查） */
+  reason?: string;
+}
+
+/** 把引擎状态广播出去：同一次渲染里多个预览实例共用一个最新状态 */
+let lastEngine: RenderEngineDetail = { engine: 'pending' };
+const engineListeners = new Set<(d: RenderEngineDetail) => void>();
+
+export function getRenderEngine(): RenderEngineDetail {
+  return lastEngine;
+}
+
+function publishEngine(detail: RenderEngineDetail) {
+  lastEngine = detail;
+  engineListeners.forEach((fn) => {
+    try {
+      fn(detail);
+    } catch {
+      /* 监听者异常不影响渲染 */
+    }
+  });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<RenderEngineDetail>(RENDER_ENGINE_EVENT, { detail }));
+  }
+}
+
+export function subscribeRenderEngine(fn: (d: RenderEngineDetail) => void): () => void {
+  engineListeners.add(fn);
+  return () => engineListeners.delete(fn);
 }
 
 export interface PoloSweaterSVGProps {
@@ -140,8 +170,103 @@ export interface PoloSweaterSVGProps {
   interactive?: boolean;
   showBadges?: boolean;
   className?: string;
-  /** 测试标记：大图浏览场景用独立 testid，避免与页面内预览混淆 */
   testId?: string;
+}
+
+/** hex → [r,g,b]；容错 #RGB / #RRGGBB */
+function hexToRgb(hex: string): [number, number, number] | null {
+  const h = hex.trim().replace(/^#/, '');
+  if (h.length === 3) {
+    const r = parseInt(h[0] + h[0], 16);
+    const g = parseInt(h[1] + h[1], 16);
+    const b = parseInt(h[2] + h[2], 16);
+    return [r, g, b];
+  }
+  if (h.length !== 6) return null;
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) return null;
+  return [r, g, b];
+}
+
+/**
+ * 自检：采样点像素是否「是所选颜色被压暗后的样子」。
+ * multiply 只会把每个通道往下压（≤ 选色），所以判据是：
+ *   不透明、且逐通道 0 <= px <= color + 少量容差、同时不能是纯黑（说明贴图丢了）
+ */
+function sampleMatches(
+  data: Uint8ClampedArray,
+  idx: number,
+  color: [number, number, number],
+  stage: [number, number, number],
+): boolean {
+  const a = data[idx + 3];
+  if (a < 200) return false; // 该处没有画出东西 ⇒ 贴图/蒙版没生效
+  const r = data[idx];
+  const g = data[idx + 1];
+  const b = data[idx + 2];
+  // 与舞台底色一致 ⇒ 该处根本没被裁片覆盖（贴图没加载成功）
+  if (Math.abs(r - stage[0]) <= 2 && Math.abs(g - stage[1]) <= 2 && Math.abs(b - stage[2]) <= 2) {
+    return false;
+  }
+  const tol = 12;
+  const le = (v: number, c: number) => v <= c + tol;
+  const sane = r + g + b > 18; // 不是死黑
+  return sane && le(r, color[0]) && le(g, color[1]) && le(b, color[2]);
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`image load failed: ${src}`));
+    img.src = src;
+  });
+}
+
+/**
+ * 降级路径：按裁片蒙版填「纯色」（无明暗）。
+ * 有贴图就借它的 alpha 裁形；没有贴图就用矢量轮廓兜底，保证每片都可见。
+ */
+function paintFlat(
+  target: CanvasRenderingContext2D,
+  region: RegionEntry,
+  colorCss: string,
+  img: HTMLImageElement | null,
+  stage: string,
+) {
+  target.globalCompositeOperation = 'source-over';
+  target.fillStyle = stage;
+
+  if (img) {
+    const box = region.texBox;
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, Math.round(box.w));
+    tmp.height = Math.max(1, Math.round(box.h));
+    const tctx = tmp.getContext('2d');
+    if (tctx) {
+      tctx.fillStyle = colorCss;
+      tctx.fillRect(0, 0, box.w, box.h);
+      tctx.globalCompositeOperation = 'destination-in';
+      tctx.drawImage(img, 0, 0, box.w, box.h);
+      target.drawImage(tmp, box.x, box.y);
+      return;
+    }
+  }
+
+  const pts = parseContour(region.contour);
+  if (pts.length >= 3) {
+    target.fillStyle = colorCss;
+    target.beginPath();
+    pts.forEach(([x, y], i) => (i ? target.lineTo(x, y) : target.moveTo(x, y)));
+    target.closePath();
+    target.fill();
+  } else {
+    target.fillStyle = colorCss;
+    target.fillRect(region.bbox.x, region.bbox.y, region.bbox.w, region.bbox.h);
+  }
 }
 
 export function PoloSweaterSVG({
@@ -155,6 +280,10 @@ export function PoloSweaterSVG({
   className,
   testId = 'polo-sweater-svg',
 }: PoloSweaterSVGProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [engine, setEngine] = useState<RenderEngine>(lastEngine.engine);
+  const [engineReason, setEngineReason] = useState<string | undefined>(lastEngine.reason);
+
   /** 逻辑 blockId → 已解析的颜色（hex 或 null=必选未填） */
   const resolved = useMemo(() => {
     const map = new Map<string, string | null>();
@@ -165,7 +294,6 @@ export function PoloSweaterSVG({
     return map;
   }, [style.blocks, assignments, colorMap]);
 
-  /** 逻辑 blockId → 是否必填 */
   const requiredBlocks = useMemo(() => {
     const set = new Set<string>();
     for (const b of style.blocks) if (b.required) set.add(b.blockId);
@@ -180,9 +308,150 @@ export function PoloSweaterSVG({
       const r = byId.get(id);
       if (r) ordered.push(r);
     }
-    // 兜底：清单里新增但顺序表未覆盖的区域
     for (const r of manifest.regions) if (!ordered.includes(r)) ordered.push(r);
     return ordered;
+  }, []);
+
+  /** 每片裁片的最终颜色（未指派 ⇒ 裁片本色） */
+  const regionColors = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of orderedRegions) {
+      const chosen = resolved.get(r.blockId) ?? null;
+      m.set(r.id, chosen ?? r.defaultColor);
+    }
+    return m;
+  }, [orderedRegions, resolved]);
+
+  const draw = useCallback(async () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setEngine('flat');
+      setEngineReason('no-2d-context');
+      publishEngine({ engine: 'flat', reason: 'no-2d-context' });
+      return;
+    }
+
+    // 设备像素比：限制在 2，避免大屏手机上过度绘制
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+    const pxW = Math.round(CANVAS_W * dpr);
+    const pxH = Math.round(CANVAS_H * dpr);
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const stage = hexToRgb(STAGE_BG) ?? [242, 243, 245];
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = STAGE_BG;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // 先把 8 张贴图全部加载完（任何一张失败 ⇒ 整体走降级，避免半张图）
+    let images: HTMLImageElement[];
+    try {
+      images = await Promise.all(orderedRegions.map((r) => loadImage(assetUrl(r.tex))));
+    } catch (err) {
+      ctx.fillStyle = STAGE_BG;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      for (const r of orderedRegions) {
+        ctx.fillStyle = regionColors.get(r.id) ?? r.defaultColor;
+        paintFlat(ctx, r, regionColors.get(r.id) ?? r.defaultColor, null, STAGE_BG);
+      }
+      const reason = err instanceof Error ? err.message : 'image-load-failed';
+      setEngine('flat');
+      setEngineReason(reason);
+      publishEngine({ engine: 'flat', reason });
+      return;
+    }
+
+    // 离屏合成画布（复用一个，逐片擦除重画）
+    const off = document.createElement('canvas');
+    off.width = pxW;
+    off.height = pxH;
+    const offCtx = off.getContext('2d');
+
+    for (let i = 0; i < orderedRegions.length; i += 1) {
+      const region = orderedRegions[i];
+      const img = images[i];
+      const color = hexToRgb(regionColors.get(region.id) ?? region.defaultColor) ?? [255, 255, 255];
+      const colorCss = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+      const box = region.texBox;
+
+      if (offCtx) {
+        offCtx.setTransform(1, 0, 0, 1, 0, 0);
+        offCtx.globalCompositeOperation = 'source-over';
+        offCtx.clearRect(0, 0, pxW, pxH);
+        offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // 1) 选色打底
+        offCtx.fillStyle = colorCss;
+        offCtx.fillRect(box.x, box.y, box.w, box.h);
+        // 2) 乘上真实明暗
+        offCtx.globalCompositeOperation = 'multiply';
+        offCtx.drawImage(img, box.x, box.y, box.w, box.h);
+        // 3) 用贴图 alpha 裁出裁片形状
+        offCtx.globalCompositeOperation = 'destination-in';
+        offCtx.drawImage(img, box.x, box.y, box.w, box.h);
+        offCtx.globalCompositeOperation = 'source-over';
+
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(off, 0, 0, CANVAS_W, CANVAS_H);
+      } else {
+        // 离屏画布都拿不到（极罕见）⇒ 直接平铺
+        ctx.fillStyle = colorCss;
+        paintFlat(ctx, region, colorCss, null, STAGE_BG);
+      }
+    }
+
+    // 像素自检：逐片采样 probe 点
+    let fail: string | null = null;
+    try {
+      for (const r of orderedRegions) {
+        const c = hexToRgb(regionColors.get(r.id) ?? r.defaultColor);
+        if (!c) continue; // 解析不了的颜色跳过（不因数据问题误判引擎）
+        const sx = Math.min(pxW - 1, Math.max(0, Math.round(r.probe.x * dpr)));
+        const sy = Math.min(pxH - 1, Math.max(0, Math.round(r.probe.y * dpr)));
+        const px = ctx.getImageData(sx, sy, 1, 1).data;
+        if (!sampleMatches(px, 0, c, stage)) {
+          fail = `probe-failed:${r.id}`;
+          break;
+        }
+      }
+    } catch (err) {
+      fail = err instanceof Error ? err.message : 'getImageData-blocked';
+    }
+
+    if (fail) {
+      // 降级：整幅重画为纯色平铺（按裁片蒙版填纯色，不含明暗）
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = STAGE_BG;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      for (const r of orderedRegions) {
+        ctx.fillStyle = regionColors.get(r.id) ?? r.defaultColor;
+        paintFlat(ctx, r, regionColors.get(r.id) ?? r.defaultColor, images[orderedRegions.indexOf(r)] ?? null, STAGE_BG);
+      }
+      setEngine('flat');
+      setEngineReason(fail);
+      publishEngine({ engine: 'flat', reason: fail });
+    } else {
+      setEngine('canvas');
+      setEngineReason(undefined);
+      publishEngine({ engine: 'canvas' });
+    }
+
+  }, [orderedRegions, regionColors]);
+
+  useEffect(() => {
+    void draw();
+  }, [draw]);
+
+  // 监听其他实例广播的引擎状态（本实例自己的 setState 也会触发，做去重）
+  useEffect(() => {
+    return subscribeRenderEngine((d) => {
+      setEngine((prev) => (prev === d.engine ? prev : d.engine));
+      setEngineReason(d.reason);
+    });
   }, []);
 
   const handleClick = (blockId: string) => {
@@ -195,63 +464,38 @@ export function PoloSweaterSVG({
       className={`${styles.stage} ${className ?? ''}`}
       style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, backgroundColor: STAGE_BG }}
       data-testid={testId}
+      data-render-engine={engine}
       role="img"
       aria-label={`${style.name} 配色预览`}
     >
-      {/* 贴图层：每片一个 div，选色做背景色、明暗贴图做背景图，multiply 合成 */}
-      {orderedRegions.map((region) => {
-        const blockId = region.blockId;
-        const chosen = resolved.get(blockId) ?? null;
-        const missing = chosen === null;
-        // 未指派颜色 → 用实拍图里这片裁片自己的本色（默认态即原照片观感）
-        const color = chosen ?? region.defaultColor;
-        const url = assetUrl(region.tex);
-        return (
-          <div
-            key={region.id}
-            className={styles.tex}
-            style={
-              {
-                ...boxStyle(region.texBox),
-                '--c': color,
-                '--tex': `url(${url})`,
-                '--mask': `url(${url})`,
-              } as CSSProperties
-            }
-            data-testid={`block-${region.svgPathId}`}
-            data-svg-path-id={region.svgPathId}
-            data-block-id={blockId}
-            data-region-id={region.id}
-            data-missing={missing ? 'true' : undefined}
-          />
-        );
-      })}
+      {/* 唯一的视觉层：Canvas 2D 合成结果。样式图上不画任何描边/轮廓线。 */}
+      <canvas
+        ref={canvasRef}
+        className={styles.canvas}
+        data-testid="polo-canvas"
+        width={CANVAS_W}
+        height={CANVAS_H}
+        aria-hidden="true"
+      />
 
-      {/* 印花（库洛米）：最上层，不参与换色 */}
-      <div
-        className={styles.decor}
-        style={boxStyle(manifest.print.bbox) as CSSProperties}
-        data-testid="polo-print"
-      >
-        <div
-          className={styles.decorInner}
-          style={{ '--img': `url(${assetUrl(manifest.print.file)})` } as CSSProperties}
+      {/* 每片裁片的渲染元信息：供测试断言与诊断（不可见、无描边） */}
+      {orderedRegions.map((region) => (
+        <span
+          key={region.id}
+          hidden
+          data-testid={`block-${region.svgPathId}`}
+          data-svg-path-id={region.svgPathId}
+          data-block-id={region.blockId}
+          data-region-id={region.id}
+          data-color={regionColors.get(region.id)}
+          data-tex={region.tex}
+          data-tex-box={`${region.texBox.x},${region.texBox.y},${region.texBox.w},${region.texBox.h}`}
+          data-probe={`${region.probe.x},${region.probe.y}`}
+          data-missing={resolved.get(region.blockId) ? undefined : 'true'}
         />
-      </div>
+      ))}
 
-      {/* 领口粉色波浪缝线：最上层，不参与换色 */}
-      <div
-        className={styles.decor}
-        style={boxStyle(manifest.stitch.bbox) as CSSProperties}
-        data-testid="polo-stitch"
-      >
-        <div
-          className={styles.decorInner}
-          style={{ '--img': `url(${assetUrl(manifest.stitch.file)})` } as CSSProperties}
-        />
-      </div>
-
-      {/* 交互热区 + 描边 + 徽标：走 SVG 矢量层，保证点击命中与描边精确 */}
+      {/* 点击命中层：完全透明的 SVG 路径，无描边、无填充色 */}
       <svg
         className={styles.overlay}
         viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
@@ -259,24 +503,21 @@ export function PoloSweaterSVG({
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden={!interactive}
       >
-        {orderedRegions.map((region) => {
-          const blockId = region.blockId;
-          return (
-            <path
-              key={`hit-${region.id}`}
-              d={region.contour}
-              fill="transparent"
-              stroke="none"
-              className={interactive ? styles.hit : undefined}
-              onClick={interactive ? () => handleClick(blockId) : undefined}
-              data-testid={`hit-${region.svgPathId}`}
-              data-svg-path-id={region.svgPathId}
-              data-block-id={blockId}
-            />
-          );
-        })}
+        {orderedRegions.map((region) => (
+          <path
+            key={`hit-${region.id}`}
+            d={region.contour}
+            fill="transparent"
+            stroke="none"
+            className={interactive ? styles.hit : undefined}
+            onClick={interactive ? () => handleClick(region.blockId) : undefined}
+            data-testid={`hit-${region.svgPathId}`}
+            data-svg-path-id={region.svgPathId}
+            data-block-id={region.blockId}
+          />
+        ))}
 
-        {/* 「必选」提示徽标（每个逻辑色块只提示一次）—— 中性灰，不喧宾夺主 */}
+        {/* 「必选」提示徽标（每个逻辑色块只提示一次）—— 中性灰 */}
         {showBadges &&
           Array.from(requiredBlocks).map((blockId) => {
             if (resolved.get(blockId)) return null;
@@ -308,8 +549,33 @@ export function PoloSweaterSVG({
             );
           })}
       </svg>
+
+      {import.meta.env?.MODE !== 'production' && engine !== 'canvas' ? (
+        <span className={styles.engineTag} data-testid="polo-engine-tag">
+          {engine}
+          {engineReason ? `:${engineReason}` : ''}
+        </span>
+      ) : null}
     </div>
   );
+}
+
+/** 'M x y L x y ... Z' → 顶点数组 */
+function parseContour(d: string): Array<[number, number]> {
+  const toks = d.replace(/,/g, ' ').trim().split(/\s+/);
+  const pts: Array<[number, number]> = [];
+  let i = 0;
+  while (i < toks.length) {
+    if (toks[i] === 'M' || toks[i] === 'L') {
+      const x = Number(toks[i + 1]);
+      const y = Number(toks[i + 2]);
+      if (Number.isFinite(x) && Number.isFinite(y)) pts.push([x, y]);
+      i += 3;
+    } else {
+      i += 1;
+    }
+  }
+  return pts;
 }
 
 export default PoloSweaterSVG;

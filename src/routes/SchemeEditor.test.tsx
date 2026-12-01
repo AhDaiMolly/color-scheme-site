@@ -54,8 +54,8 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
     expect(body).toBeTruthy();
     // 未填色：衣身用实拍图里这块裁片的本色（米白），不是纯白底版
     const bodyTex = svg.querySelector('[data-testid="block-polo-body"]') as HTMLElement;
-    expect(bodyTex.style.getPropertyValue('--c')).toMatch(/^#[0-9A-F]{6}$/i);
-    expect(bodyTex.style.getPropertyValue('--c').toUpperCase()).not.toBe('#FFFFFF');
+    expect((bodyTex.getAttribute('data-color') || '')).toMatch(/^#[0-9A-F]{6}$/i);
+    expect((bodyTex.getAttribute('data-color') || '').toUpperCase()).not.toBe('#FFFFFF');
 
     fireEvent.click(body);
     await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
@@ -67,7 +67,7 @@ describe('配色编辑页（AC-S4 / AC-P1）', () => {
       const body2 = screen.getByTestId('polo-sweater-svg').querySelector(
         '[data-testid="block-polo-body"]',
       ) as HTMLElement;
-      expect(body2.style.getPropertyValue('--c').toUpperCase()).toBe('#FFB6C1');
+      expect((body2.getAttribute('data-color') || '').toUpperCase()).toBe('#FFB6C1');
     });
   });
 

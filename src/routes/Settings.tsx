@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../hooks/useApp';
 import { verifyToken, GithubError } from '../services/github-api';
 import { pullSchemes, pushSchemes } from '../services/sync';
@@ -9,6 +9,8 @@ import {
   saveToken,
 } from '../services/storage';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { APP_VERSION, APP_VERSION_LABEL } from '../version';
+import { getRenderEngine, subscribeRenderEngine, type RenderEngine } from '../components/PoloSweaterSVG';
 import styles from './Settings.module.css';
 
 type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
@@ -24,6 +26,17 @@ export function Settings() {
   const [showToken, setShowToken] = useState(false);
   const [busy, setBusy] = useState<'idle' | 'test' | 'save' | 'sync'>('idle');
   const [msg, setMsg] = useState<Msg>(null);
+
+  /** 渲染引擎状态（Canvas 2D 自检结果；降级时这里会显示原因） */
+  const initialEngine = getRenderEngine();
+  const [engine, setEngine] = useState<RenderEngine>(initialEngine.engine);
+  const [engineReason, setEngineReason] = useState<string | undefined>(initialEngine.reason);
+  useEffect(() => {
+    return subscribeRenderEngine((d) => {
+      setEngine(d.engine);
+      setEngineReason(d.reason);
+    });
+  }, []);
 
   /** 保存配置（令牌只落 localStorage） */
   const handleSave = () => {
@@ -237,6 +250,24 @@ export function Settings() {
             {msg.text}
           </div>
         )}
+
+        <div className={styles.statusRow}>
+          <span className={styles.statusLabel}>渲染引擎</span>
+          <span className={styles.statusValue} data-testid="render-engine">
+            {engine === 'canvas'
+              ? 'canvas（Canvas 2D 合成，正常）'
+              : engine === 'flat'
+                ? `降级（纯色填充${engineReason ? `：${engineReason}` : ''}）`
+                : 'canvas（初始化中）'}
+          </span>
+        </div>
+
+        <div className={styles.statusRow}>
+          <span className={styles.statusLabel}>当前版本</span>
+          <span className={styles.statusValue} data-testid="app-version">
+            {APP_VERSION}（{APP_VERSION_LABEL}）
+          </span>
+        </div>
 
         <div className={styles.statusRow}>
           <span className={styles.statusLabel}>同步状态</span>
