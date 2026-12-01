@@ -809,11 +809,11 @@ def main() -> int:
         ys, xs = np.nonzero(a > 0.002)
         tx0, tx1, ty0, ty1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
 
-        shade = np.zeros((ty1 - ty0, tx1 - tx0, 4), np.uint8)
+        # 明暗系数是标量（RGB 三通道相同、A=255），存成 8bit 灰度 PNG：
+        #   浏览器解码后仍是 (v,v,v,255)，multiply 合成结果逐像素不变，
+        #   但体积约为 RGBA 的 1/3（8 张贴图 453KB → 约 150KB，移动端首屏更快）。
         g = np.clip(tone[ty0:ty1, tx0:tx1] * 255.0, 0, 255).astype(np.uint8)
-        shade[..., 0] = shade[..., 1] = shade[..., 2] = g
-        shade[..., 3] = 255
-        Image.fromarray(shade, "RGBA").save(os.path.join(OUT_DIR, f"{nm}_shade.png"), optimize=True)
+        Image.fromarray(g, "L").save(os.path.join(OUT_DIR, f"{nm}_shade.png"), optimize=True)
 
         maskimg = np.zeros((ty1 - ty0, tx1 - tx0, 4), np.uint8)
         maskimg[..., 0] = maskimg[..., 1] = maskimg[..., 2] = 255
@@ -858,8 +858,8 @@ def main() -> int:
             "shrinkPx": ERODE_PX,
             "darkCap": DARK_CAP,
             "note": (
-                "Canvas 2D 合成：每片两张贴图 —— _shade.png（RGB=泊松明暗系数，A=255 不透明，"
-                "multiply 用）与 _mask.png（A=泊松软蒙版，destination-in 用）。"
+                "Canvas 2D 合成：每片两张贴图 —— _shade.png（8bit 灰度 PNG，解码后 RGB 三通道相同、"
+                "A=255 不透明，multiply 用）与 _mask.png（A=泊松软蒙版，destination-in 用）。"
                 "运行时 fillRect(选色) → globalCompositeOperation='multiply' 画 shade → "
                 "'destination-in' 画 mask。两张贴图分开是为了避免 multiply 时源 alpha 衰减，"
                 "旧版单贴图方案在裁片边界会产生 1px 暗线（形似描边）。"

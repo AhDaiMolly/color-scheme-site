@@ -253,6 +253,6 @@
     "overlapPx": 0,
     "shrinkPx": 2,
     "darkCap": 0.4,
-    "note": "Canvas 2D 合成：每片两张贴图 —— _shade.png（RGB=泊松明暗系数，A=255 不透明，multiply 用）与 _mask.png（A=泊松软蒙版，destination-in 用）。运行时 fillRect(选色) → globalCompositeOperation='multiply' 画 shade → 'destination-in' 画 mask。两张贴图分开是为了避免 multiply 时源 alpha 衰减，旧版单贴图方案在裁片边界会产生 1px 暗线（形似描边）。不依赖 background-blend-mode / mask-image / clip-path；样式图上零描边。"
+    "note": "Canvas 2D 合成：每片两张贴图 —— _shade.png（8bit 灰度 PNG，解码后 RGB 三通道相同、A=255 不透明，multiply 用）与 _mask.png（A=泊松软蒙版，destination-in 用）。运行时 fillRect(选色) → globalCompositeOperation='multiply' 画 shade → 'destination-in' 画 mask。两张贴图分开是为了避免 multiply 时源 alpha 衰减，旧版单贴图方案在裁片边界会产生 1px 暗线（形似描边）。不依赖 background-blend-mode / mask-image / clip-path；样式图上零描边。"
   }
 }

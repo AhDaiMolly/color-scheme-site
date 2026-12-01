@@ -223,12 +223,36 @@ function sampleMatches(
   return sane && le(r, color[0]) && le(g, color[1]) && le(b, color[2]);
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+/**
+ * 单张贴图的加载超时（毫秒）。
+ *
+ * 为什么必须有：合成要等齐 16 张贴图，任何一张请求挂起（弱网 / 连接被墙 / CDN 抽风）
+ * 都会让 Promise 永远不 settle ⇒ 画布永久停在空舞台、引擎永远停在 'pending'。
+ * 超时后走既有的「纯色平铺」降级路径：衣服照样可见，只是没有明暗质感，
+ * 好过让用户盯着一块空白。
+ */
+export const IMAGE_LOAD_TIMEOUT_MS = 25000;
+
+function loadImage(src: string, timeoutMs: number = IMAGE_LOAD_TIMEOUT_MS): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`image load failed: ${src}`));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      img.onload = null;
+      img.onerror = null;
+      reject(new Error(`image-timeout:${src}`));
+    }, timeoutMs);
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    img.onload = () => done(() => resolve(img));
+    img.onerror = () => done(() => reject(new Error(`image load failed: ${src}`)));
     img.src = src;
   });
 }
@@ -290,6 +314,22 @@ export function PoloSweaterSVG({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [engine, setEngine] = useState<RenderEngine>(lastEngine.engine);
   const [engineReason, setEngineReason] = useState<string | undefined>(lastEngine.reason);
+  /**
+   * 本实例是否正在等贴图（**局部状态**，不用全局引擎广播）——
+   * 全局 lastEngine 是跨实例共享的，别处先渲染过会让新实例一上来就是 'canvas'，
+   * 用它当「正在加载」判据会误判。首次贴图就绪后不再提示（避免改色时闪烁）。
+   */
+  const [loading, setLoading] = useState(false);
+  const renderedOnceRef = useRef(false);
+  /**
+   * 本实例是否已经得出自己的渲染结论。
+   *
+   * 引擎状态是**全局广播**（同一页多个预览实例共用一份最新状态，供设置页诊断）。
+   * 但广播会把别的实例的「成功」灌到本实例上 —— 如果本实例其实是超时降级了，
+   * 状态会被改回 'canvas'，诊断信息就成了假话。
+   * 所以：本实例一旦自己得出结论（canvas / flat），就不再采纳全局广播。
+   */
+  const settledRef = useRef(false);
 
   /** 逻辑 blockId → 已解析的颜色（hex 或 null=必选未填） */
   const resolved = useMemo(() => {
@@ -334,11 +374,15 @@ export function PoloSweaterSVG({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
+      settledRef.current = true;
       setEngine('flat');
       setEngineReason('no-2d-context');
       publishEngine({ engine: 'flat', reason: 'no-2d-context' });
       return;
     }
+
+    // 首次贴图加载期间给个提示；已渲染过一次就不再提示（改色时贴图命中缓存，很快）
+    if (!renderedOnceRef.current) setLoading(true);
 
     // 设备像素比：限制在 2，避免大屏手机上过度绘制
     const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
@@ -364,6 +408,7 @@ export function PoloSweaterSVG({
         Promise.all(orderedRegions.map((r) => loadImage(assetUrl(r.tex)))),
       ]);
     } catch (err) {
+      setLoading(false);
       ctx.fillStyle = STAGE_BG;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       for (const r of orderedRegions) {
@@ -371,6 +416,7 @@ export function PoloSweaterSVG({
         paintFlat(ctx, r, regionColors.get(r.id) ?? r.defaultColor, null, STAGE_BG);
       }
       const reason = err instanceof Error ? err.message : 'image-load-failed';
+      settledRef.current = true;
       setEngine('flat');
       setEngineReason(reason);
       publishEngine({ engine: 'flat', reason });
@@ -447,6 +493,8 @@ export function PoloSweaterSVG({
       fail = err instanceof Error ? err.message : 'getImageData-blocked';
     }
 
+    setLoading(false);
+
     if (fail) {
       // 降级：整幅重画为纯色平铺（按裁片蒙版填纯色，不含明暗）
       ctx.globalCompositeOperation = 'source-over';
@@ -460,9 +508,11 @@ export function PoloSweaterSVG({
       setEngineReason(fail);
       publishEngine({ engine: 'flat', reason: fail });
     } else {
+      settledRef.current = true;
       setEngine('canvas');
       setEngineReason(undefined);
       publishEngine({ engine: 'canvas' });
+      renderedOnceRef.current = true;
     }
 
   }, [orderedRegions, regionColors]);
@@ -474,6 +524,8 @@ export function PoloSweaterSVG({
   // 监听其他实例广播的引擎状态（本实例自己的 setState 也会触发，做去重）
   useEffect(() => {
     return subscribeRenderEngine((d) => {
+      // 本实例已有结论 ⇒ 不采纳全局广播（避免被别的实例覆盖成假状态）
+      if (settledRef.current) return;
       setEngine((prev) => (prev === d.engine ? prev : d.engine));
       setEngineReason(d.reason);
     });
@@ -502,6 +554,13 @@ export function PoloSweaterSVG({
         height={CANVAS_H}
         aria-hidden="true"
       />
+
+      {/* 贴图加载中提示：慢网下不让舞台长时间空白（不遮挡裁片、无描边） */}
+      {loading && (
+        <div className={styles.loadingHint} data-testid="polo-loading-hint">
+          正在加载面料贴图…
+        </div>
+      )}
 
       {/* 每片裁片的渲染元信息：供测试断言与诊断（不可见、无描边） */}
       {orderedRegions.map((region) => (

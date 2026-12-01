@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, act } from '@testing-library/react';
 import {
   PoloSweaterSVG,
   SVG_PATH_MAP,
   RENDER_ENGINE_EVENT,
+  IMAGE_LOAD_TIMEOUT_MS,
   getRenderEngine,
   type RenderEngineDetail,
 } from './index';
@@ -329,6 +330,54 @@ describe('PoloSweaterSVG（Canvas 2D 合成换色，WebKit 安全方案）', () 
       new MouseEvent('click', { bubbles: true }),
     );
     expect(onBlockClick).not.toHaveBeenCalled();
+  });
+
+  it('贴图加载未完成时显示加载提示（不让舞台空着）', () => {
+    class NeverImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decoding = '';
+      set src(_v: string) {
+        /* 永不 settle：模拟慢网/挂起请求 */
+      }
+    }
+    (globalThis as unknown as { Image: unknown }).Image = NeverImage;
+    render(<PoloSweaterSVG style={styleDef} assignments={{}} colorMap={colorMap} />);
+    expect(screen.getByTestId('polo-loading-hint')).not.toBeNull();
+  });
+
+  it('贴图加载超时 → 降级为纯色填充（不再永久白屏），并广播 flat + image-timeout 原因', async () => {
+    class NeverImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decoding = '';
+      set src(_v: string) {
+        /* 永不 settle */
+      }
+    }
+    (globalThis as unknown as { Image: unknown }).Image = NeverImage;
+    const detail: RenderEngineDetail[] = [];
+    const onEvt = (e: Event) => detail.push((e as CustomEvent<RenderEngineDetail>).detail);
+    window.addEventListener(RENDER_ENGINE_EVENT, onEvt);
+    vi.useFakeTimers();
+    try {
+      render(<PoloSweaterSVG style={styleDef} assignments={{ collar: 'color_001' }} colorMap={colorMap} />);
+      const stage = screen.getByTestId('polo-sweater-svg');
+      // 贴图一直不 settle ⇒ 一直显示加载提示，不会静默空白
+      expect(screen.getByTestId('polo-loading-hint')).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMAGE_LOAD_TIMEOUT_MS + 50);
+      });
+      // 本实例的结论必须是 flat（超时降级），且提示消失
+      expect(stage.getAttribute('data-render-engine')).toBe('flat');
+      expect(screen.queryByTestId('polo-loading-hint')).toBeNull();
+      // 并且广播出去的原因里带 image-timeout
+      const mine = detail.filter((d) => d.engine === 'flat' && /image-timeout/.test(String(d.reason)));
+      expect(mine.length).toBeGreaterThan(0);
+    } finally {
+      window.removeEventListener(RENDER_ENGINE_EVENT, onEvt);
+      vi.useRealTimers();
+    }
   });
 
   it('必选徽标为中性灰', () => {

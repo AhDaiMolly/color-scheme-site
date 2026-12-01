@@ -70,14 +70,17 @@ def main():
     print(f'Final tree: {final_tree}')
 
     commit = api('POST', '/git/commits', {
-        'message': 'fix: 色块识别不精准 — 缝线吸附 + 轮廓样条平滑 + 泊松换色\n\n'
-                   '- build_polo_assets: 新增缝线检测/分组与界面位移形变（snap_to_seams），\n'
-                   '  把裁片界面搬到真实缝线上\n'
-                   '- 新增轮廓几何平滑（polygon_label_map）：栅格阶梯 → 光滑样条曲线\n'
-                   '- 锯齿度 0.0593 → 0.0383（-35%），领/袖界面偏差 13.2px → 4.5px\n'
-                   '- 重新生成 8 组 _shade/_mask 贴图 + poloRegions.json\n'
-                   '- 冒烟脚本同步断言（66/66），单元测试 80/80 通过\n'
-                   '- SW CACHE_NAME v7 → v8，APP_VERSION v8（2.0.3）',
+        'message': 'fix: 换色贴图加载加固 + 明暗贴图瘦身（v9）\n\n'
+                   '- loadImage 增加 25s 超时：任何一张贴图挂起都会降级为纯色填充，\n'
+                   '  不再出现「画布永久空白、引擎永远 pending」\n'
+                   '- 贴图加载期间显示提示文案（局部状态，不用全局引擎广播做判据）\n'
+                   '- 引擎状态收敛改为实例级：本实例一旦得出 canvas/flat 结论，\n'
+                   '  不再被别的预览实例广播的成功覆盖（否则诊断会撒谎）\n'
+                   '- _shade.png 由 RGBA 改存 8bit 灰度 PNG：解码后逐像素一致，\n'
+                   '  8 张贴图 441KB → 277KB（-38%）\n'
+                   '- SW CACHE_NAME v8 → v9，APP_VERSION v9（2.0.4）\n'
+                   '- 单元测试 82/82、冒烟 66/66、tsc/build/check:token 全绿',
+
         'tree': final_tree,
         'parents': [parent_sha],
     })

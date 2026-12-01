@@ -60,3 +60,19 @@
   border-radius: 4px;
   pointer-events: none;
 }
+
+/* 贴图加载中的提示（贴图未就绪时占位，避免舞台空白） */
+.loadingHint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #6b7280;
+  background: rgba(255, 255, 255, 0.86);
+  border-radius: 8px;
+  white-space: nowrap;
+  pointer-events: none;
+}

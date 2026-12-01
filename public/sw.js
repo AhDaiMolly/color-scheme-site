@@ -1,7 +1,7 @@
 /* 配色方案 · Service Worker
  * 策略：静态资源 cache-first（离线可打开、可浏览色库）；GitHub API 不缓存。
  *
- * ⚠️ 每次发布必须递增 CACHE_NAME（v7 → v8 …）：
+ * ⚠️ 每次发布必须递增 CACHE_NAME（v8 → v9 …）：
  * SW 脚本字节变化才会触发 install；install 用新版本资源重建缓存，
  * activate 清理旧缓存。只换产物不换这里，老用户会一直命中旧 index.html。
  *
@@ -17,7 +17,7 @@
  *    只要在线就优先拿新版本 —— 叠加上 gh-pages CDN 的 10 分钟缓存，
  *    最坏 10 分钟内一定能自愈。
  */
-const CACHE_NAME = 'color-scheme-v8';
+const CACHE_NAME = 'color-scheme-v9';
 const BASE = '/color-scheme-site/';
 const VERSION_MESSAGE = 'color-scheme:update';
 
