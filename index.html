@@ -16,15 +16,48 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/color-scheme-site/icons/icon-192x192.png" />
     <title>配色方案</title>
     <style>html,body,#root{height:100%;margin:0;padding:0}</style>
-    <script type="module" crossorigin src="/color-scheme-site/assets/index-Dk1W1DTb.js"></script>
-    <link rel="stylesheet" crossorigin href="/color-scheme-site/assets/index-9ul74cEE.css">
+    <script type="module" crossorigin src="/color-scheme-site/assets/index-COTg5Sbl.js"></script>
+    <link rel="stylesheet" crossorigin href="/color-scheme-site/assets/index-B4lGWyQX.css">
   </head>
   <body>
     <div id="root"></div>
     <script>
+      /* Service Worker 注册 + 更新加固
+       * 1. 每次加载都主动 update()：iOS PWA 可能几十天不重新加载，靠浏览器自己
+       *    检测新 SW 不可靠，这里显式拉一次 sw.js 做字节比对。
+       * 2. install 中已 skipWaiting()，新 SW 会立即 activate 并 postMessage。
+       * 3. controllerchange 时刷新页面一次（用 sessionStorage 打标记，避免死循环），
+       *    刷新后即拿到新 index.html + 新 bundle，不会出现「旧包 + 新样式」的错配。
+       */
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/color-scheme-site/sw.js', { scope: '/color-scheme-site/' });
+        var REFRESH_FLAG = 'color-scheme:sw-refreshed';
+        var refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (refreshing) return;
+          refreshing = true;
+          try {
+            if (sessionStorage.getItem(REFRESH_FLAG) === '1') return;
+            sessionStorage.setItem(REFRESH_FLAG, '1');
+          } catch (e) {
+            /* 隐私模式禁用 storage：直接刷新 */
+          }
+          window.location.reload();
+        });
+        navigator.serviceWorker.addEventListener('message', function (event) {
+          if (event.data && event.data.type === 'color-scheme:update') {
+            /* SW 已升级；若控制器已换，上面的 controllerchange 会刷新 */
+            if (navigator.serviceWorker.controller) {
+              sessionStorage.removeItem(REFRESH_FLAG);
+            }
+          }
+        });
+        window.addEventListener('load', function () {
+          try {
+            sessionStorage.removeItem(REFRESH_FLAG);
+          } catch (e) {}
+          navigator.serviceWorker.register('/color-scheme-site/sw.js', { scope: '/color-scheme-site/' })
+            .then(function (reg) { if (reg && reg.update) reg.update(); })
+            .catch(function () { /* 注册失败不影响使用 */ });
         });
       }
     </script>
