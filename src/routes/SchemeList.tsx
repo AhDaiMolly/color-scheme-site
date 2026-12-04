@@ -100,6 +100,8 @@ export function SchemeList() {
     if (!target) return;
     const ok = window.confirm(`确定删除方案「${target.name}」吗？此操作不可撤销。`);
     if (!ok) return;
+    // 远端同步 + 实例图清理要几秒，先给即时反馈，别让用户以为没点上
+    setMessage({ kind: 'info', text: '正在删除并同步到 GitHub…' });
     const next = schemes.filter((s) => s.schemeId !== schemeId);
     setSchemes(next);
     setSelected((prev) => prev.filter((x) => x !== schemeId));

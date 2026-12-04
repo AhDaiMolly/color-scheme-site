@@ -197,6 +197,9 @@ describe('我的方案页（新增入口 + 色条缩略图）', () => {
 
     fireEvent.click(screen.getAllByTestId('scheme-delete')[0]);
 
+    // 立即反馈：远端同步要几秒，先告诉用户正在删除
+    expect(screen.getByTestId('scheme-list-message').textContent).toContain('正在删除');
+
     await waitFor(() => {
       const deletes = calls.filter((c) => c.method === 'DELETE');
       expect(deletes).toHaveLength(2);
