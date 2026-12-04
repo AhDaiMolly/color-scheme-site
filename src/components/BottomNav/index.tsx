@@ -1,10 +1,11 @@
 import { NavLink } from 'react-router-dom';
 import styles from './BottomNav.module.css';
 
+/** v11：页签改为纯文字，不再带 emoji / 图标 */
 const ITEMS = [
-  { to: '/', label: '色彩库', icon: '🎨' },
-  { to: '/schemes', label: '我的方案', icon: '🧩' },
-  { to: '/settings', label: '设置', icon: '⚙️' },
+  { to: '/', label: '色彩库' },
+  { to: '/schemes', label: '我的方案' },
+  { to: '/settings', label: '设置' },
 ];
 
 export function BottomNav() {
@@ -18,8 +19,8 @@ export function BottomNav() {
           className={({ isActive }) =>
             `${styles.item} ${isActive ? styles.active : ''}`
           }
+          data-testid={`bottom-nav-${item.to === '/' ? 'library' : item.to.slice(1)}`}
         >
-          <span className={styles.icon}>{item.icon}</span>
           <span className={styles.label}>{item.label}</span>
         </NavLink>
       ))}

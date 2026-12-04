@@ -10,7 +10,7 @@ function pick(...ids: string[]): ColorItem[] {
   return ids.map((id) => colors.find((c) => c.id === id)!);
 }
 
-describe('新式方案预览（主色铺底 + 辅色右侧小方块 + 编号标注）', () => {
+describe('方案预览（v11：主色铺底 + 辅色右侧 25vw 无缝小方块 + HEX/名称标注）', () => {
   it('主色全屏铺底：预览区背景色 = 第 1 个色块的 HEX', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
     const preview = screen.getByTestId('scheme-preview');
@@ -21,12 +21,16 @@ describe('新式方案预览（主色铺底 + 辅色右侧小方块 + 编号标�
     expect(screen.getByTestId('scheme-preview-primary')).toBeTruthy();
   });
 
-  it('主色标注在铺底区域上，包含「主色」徽章 + 编号 + HEX', () => {
+  it('主色标注只有「HEX + 色彩名称」两项，不再出现内部编号 002', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003')} />);
     const label = screen.getByTestId('scheme-preview-primary-label');
-    expect(label.textContent).toContain('主色');
-    expect(screen.getByTestId('scheme-preview-primary-number').textContent).toBe('002');
     expect(screen.getByTestId('scheme-preview-primary-hex').textContent).toBe('#FF69B4');
+    expect(screen.getByTestId('scheme-preview-primary-name').textContent).toBe('桃红');
+    // 没有编号节点
+    expect(screen.queryByTestId('scheme-preview-primary-number')).toBeNull();
+    expect(label.textContent).not.toContain('002');
+    expect(label.textContent).not.toContain('color_002');
+    expect(label.textContent).not.toContain('主色');
     // 深/艳色铺底 → 浅色字
     expect(label.style.color).toBe('rgb(255, 255, 255)');
   });
@@ -46,12 +50,15 @@ describe('新式方案预览（主色铺底 + 辅色右侧小方块 + 编号标�
     );
   });
 
-  it('每个辅色块旁文字标注颜色编号与 HEX', () => {
+  it('每个辅色块旁的标注是「HEX + 名称」，没有内部编号', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
-    expect(screen.getByTestId('scheme-preview-label-0').textContent).toContain('003');
     expect(screen.getByTestId('scheme-preview-hex-0').textContent).toBe('#FF0000');
-    expect(screen.getByTestId('scheme-preview-label-1').textContent).toContain('008');
+    expect(screen.getByTestId('scheme-preview-name-0').textContent).toBe('樱桃红');
     expect(screen.getByTestId('scheme-preview-hex-1').textContent).toBe('#FF7F50');
+    expect(screen.getByTestId('scheme-preview-name-1').textContent).toBe('珊瑚');
+    const label0 = screen.getByTestId('scheme-preview-label-0');
+    expect(label0.textContent).not.toContain('003');
+    expect(label0.textContent).not.toContain('color_003');
   });
 
   it('浅色主色铺底时改用深色文字', () => {
@@ -72,11 +79,10 @@ describe('新式方案预览（主色铺底 + 辅色右侧小方块 + 编号标�
     expect(screen.queryByTestId('scheme-preview-primary')).toBeNull();
   });
 
-  it('showLabels=false 时不渲染任何编号文字（对比页用）', () => {
+  it('showLabels=false 时不渲染任何标注文字（色块本身仍在）', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003')} showLabels={false} />);
     expect(screen.queryByTestId('scheme-preview-primary-label')).toBeNull();
     expect(screen.queryByTestId('scheme-preview-label-0')).toBeNull();
-    // 色块本身仍在
     expect(screen.getByTestId('scheme-preview-swatch-0')).toBeTruthy();
   });
 });

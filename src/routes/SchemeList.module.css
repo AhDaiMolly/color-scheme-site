@@ -58,43 +58,53 @@
   color: #555;
 }
 
-.toolbar {
+/* 搜索框（v11）：方案名 / 色彩名称 模糊，HEX 精准 */
+.searchWrap {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-  background: #fff;
-  border: 1px solid #F2E4EB;
+  margin-bottom: 8px;
+}
+
+.searchInput {
+  width: 100%;
+  border: 1px solid #f0e0e8;
   border-radius: 12px;
-  padding: 8px 10px;
-}
-
-.selectedCount {
-  font-size: 12.5px;
-  color: #8A8A8A;
-}
-
-.compareBtn {
-  border: none;
-  background: #FF69B4;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 7px 16px;
-  border-radius: 999px;
-  cursor: pointer;
+  background: #fff;
+  padding: 9px 32px 9px 12px;
+  font-size: 13.5px;
   font-family: inherit;
+  color: #2e2e2e;
+  outline: none;
+  box-sizing: border-box;
 }
 
-.compareBtn:disabled {
-  background: #F0C0D8;
+.searchInput:focus {
+  border-color: #ff69b4;
+}
+
+.searchClear {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  color: #999;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 6px;
+  line-height: 1;
+}
+
+.searchMeta {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #8a8a8a;
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .empty {

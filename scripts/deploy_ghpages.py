@@ -56,11 +56,16 @@ def main():
     final_tree = r['sha']
     print(f'Tree: {final_tree}')
 
-    msg = ('chore: 发布 v10「色彩」— 纯色块方案 + 新图标\n\n'
-           '- 应用更名「色彩」，新图标（多彩色卡，180/192/512）\n'
-           '- 我的方案改为 2~5 有序色块组合 + 实例多图\n'
-           '- 移除 polo 样式库与贴图换色链路\n'
-           '- SW CACHE_NAME v10，APP_VERSION v10（3.0.0）')
+    msg = ('chore: 发布 v11「色彩」— 图标重绘 + 方案流程 10 条界面改造\n\n'
+           '- 新图标：浅米色底 + 不规则彩色方块叠加（180/192/512/maskable）\n'
+           '- 新增方案支持多选色块（2~5，按点选顺序，第 1 个为主色）\n'
+           '- 方案预览全屏铺满，标注只留 HEX + 色彩名称\n'
+           '- 辅色块去白边、右侧竖向无缝排列、边长 25vw\n'
+           '- 下线并排对比功能\n'
+           '- 我的方案：色块一行平铺、名称在下方、按钮左滑露出、去更新时间/实例数\n'
+           '- 我的方案搜索：方案名/色彩名模糊，HEX 精准\n'
+           '- 页签改纯文字；新增方案名称默认置空（空名兜底「未命名方案」）\n'
+           '- SW CACHE_NAME v11，APP_VERSION v11（3.1.0）')
     commit = api('POST', '/git/commits', {'message': msg, 'tree': final_tree,
                                           'parents': [parent] if parent else []})
     new_sha = commit['sha']

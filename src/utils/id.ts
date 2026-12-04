@@ -11,17 +11,6 @@ export function generateSchemeId(now: Date = new Date()): string {
   return `scheme_${y}${m}${d}_${hh}${mm}${ss}_${rand}`;
 }
 
-/** 默认方案名：未命名方案 2026-11-27 14:08 */
-export function generateDefaultSchemeName(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const y = now.getFullYear();
-  const m = pad(now.getMonth() + 1);
-  const d = pad(now.getDate());
-  const hh = pad(now.getHours());
-  const mm = pad(now.getMinutes());
-  return `未命名方案 ${y}-${m}-${d} ${hh}:${mm}`;
-}
-
 /** ISO8601 时间戳 */
 export function nowIso(): string {
   return new Date().toISOString();

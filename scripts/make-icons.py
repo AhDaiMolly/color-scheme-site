@@ -1,22 +1,29 @@
 """生成「色彩」应用图标（apple-touch-icon / PWA icons）。
 
-原创图形：粉色圆角方形底（延续主题色 #FF69B4）+ 2×2 多彩色块组合，
-表达「一组颜色」这件事。**不复制任何第三方 App 的官方图标素材**，
-配色与构图均为本项目自行设计，4 倍超采样后缩放抗锯齿。
+原创图形（v11 重绘）：
+- **浅米色（奶油色）底**：上浅下深的米白渐变，温和不抢色；
+- **多个不规则彩色方块错位叠加**：每个方块尺寸、圆角、旋转角度、位置都不同，
+  彼此部分重叠、越靠后的越透，形成错落的「色彩叠片」。
+
+**不复制任何第三方 App 的官方图标素材**：构图、配色、角度均为本项目自行设计。
+4 倍超采样后缩放抗锯齿。
 """
 import os
 from PIL import Image, ImageDraw
 
-# 主题粉（上浅下深，保持 pink 主题延续）
-PINK_TOP = (255, 143, 193)
-PINK_BOTTOM = (255, 20, 147)
+# ---- 浅米色底（奶油色系）：上浅下深，略带暖调 ----
+CREAM_TOP = (253, 248, 238)
+CREAM_BOTTOM = (240, 227, 206)
 
-# 2×2 色块：明黄 / 薄荷 / 天蓝 / 浅紫（与色彩库色相互补，缩到 60px 也分得清）
+# ---- 彩色方块：颜色 / 相对尺寸 / 旋转角度(°) / 中心偏移(占画布比例) / 透明度 ----
+# 尺寸与角度刻意不等，位置刻意错开，形成"不规则叠加"而不是整齐网格。
 CHIPS = [
-    (255, 209, 102),   # 明黄
-    (6, 214, 160),     # 薄荷
-    (77, 150, 255),    # 天蓝
-    (199, 125, 255),   # 浅紫
+    # color,               size,  angle, dx,    dy,    alpha
+    ((255, 91, 122),       0.46,  -13,  -0.10, -0.09, 255),  # 珊瑚红（左上）
+    ((255, 183, 71),       0.34,   19,   0.13, -0.12, 240),  # 琥珀橙（右上）
+    ((61, 205, 168),       0.40,    8,  -0.06,  0.12, 235),  # 薄荷绿（左下）
+    ((64, 132, 244),       0.32,  -24,   0.15,  0.14, 225),  # 蔚蓝（右下）
+    ((150, 106, 255),      0.26,   31,  -0.16,  0.02, 190),  # 紫罗兰（中心偏左）
 ]
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,15 +33,15 @@ os.makedirs(OUT_DIR, exist_ok=True)
 SS = 4  # 超采样倍数
 
 
-def _pink_gradient(n: int) -> Image.Image:
-    """竖直渐变的粉色底（RGB，不透明）。"""
+def _cream_gradient(n: int) -> Image.Image:
+    """竖直渐变的浅米色底（RGB，不透明）。"""
     img = Image.new('RGB', (n, n))
     draw = ImageDraw.Draw(img)
     for y in range(n):
         t = y / max(1, n - 1)
-        r = round(PINK_TOP[0] + (PINK_BOTTOM[0] - PINK_TOP[0]) * t)
-        g = round(PINK_TOP[1] + (PINK_BOTTOM[1] - PINK_TOP[1]) * t)
-        b = round(PINK_TOP[2] + (PINK_BOTTOM[2] - PINK_TOP[2]) * t)
+        r = round(CREAM_TOP[0] + (CREAM_BOTTOM[0] - CREAM_TOP[0]) * t)
+        g = round(CREAM_TOP[1] + (CREAM_BOTTOM[1] - CREAM_TOP[1]) * t)
+        b = round(CREAM_TOP[2] + (CREAM_BOTTOM[2] - CREAM_TOP[2]) * t)
         draw.line([(0, y), (n, y)], fill=(r, g, b))
     return img
 
@@ -44,10 +51,10 @@ def render(size: int, rounded: bool, content_ratio: float) -> Image.Image:
 
     rounded=True  → 圆角方形底，四角透明（PWA any 用途）；
     rounded=False → 满幅方底（apple-touch-icon / maskable，避免 iOS 把透明角补成黑色）。
-    content_ratio → 2×2 色块组占画布的比例（maskable 要留在安全圆内）。
+    content_ratio → 彩色方块组占画布的比例（maskable 要留在安全圆内）。
     """
     n = size * SS
-    base = _pink_gradient(n).convert('RGBA')
+    base = _cream_gradient(n).convert('RGBA')
 
     if rounded:
         mask = Image.new('L', (n, n), 0)
@@ -56,34 +63,39 @@ def render(size: int, rounded: bool, content_ratio: float) -> Image.Image:
         )
         base.putalpha(mask)
 
-    # 2×2 色块
-    gap = content_ratio * n * 0.09
-    chip = (content_ratio * n - gap) / 2
-    radius = int(chip * 0.22)
-    origin = (n - (chip * 2 + gap)) / 2
-    ring = max(1, int(n * 0.006))
-
-    draw = ImageDraw.Draw(base)
-    for i, color in enumerate(CHIPS):
-        cx = origin + (i % 2) * (chip + gap)
-        cy = origin + (i // 2) * (chip + gap)
-        draw.rounded_rectangle(
-            [cx, cy, cx + chip, cy + chip],
-            radius=radius,
-            fill=color + (255,),
-            outline=(255, 255, 255, 150),
-            width=ring,
+    canvas = n * content_ratio
+    for idx, (color, rel_size, angle, dx, dy, alpha) in enumerate(CHIPS):
+        chip_px = int(canvas * rel_size)
+        # 圆角半径按序号变化 → 每个方块轮廓都不相同（不规则）
+        radius_ratio = (0.10, 0.16, 0.08, 0.19, 0.12)[idx]
+        layer = Image.new('RGBA', (chip_px, chip_px), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle(
+            [0, 0, chip_px - 1, chip_px - 1],
+            radius=int(chip_px * radius_ratio),
+            fill=color + (alpha,),
         )
+        layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+
+        # 中心位置 = 画布中心 + 错位偏移
+        cx = n / 2 + dx * n
+        cy = n / 2 + dy * n
+        px = int(cx - layer.width / 2)
+        py = int(cy - layer.height / 2)
+
+        # 叠加：alpha_composite 让后画的方块与已有方块真实混色
+        tmp = Image.new('RGBA', base.size, (0, 0, 0, 0))
+        tmp.paste(layer, (px, py), layer)
+        base = Image.alpha_composite(base, tmp)
 
     return base.resize((size, size), Image.LANCZOS)
 
 
 JOBS = [
     # size, 文件名, 圆角?, 内容占比
-    (180, 'icon-180x180.png', False, 0.52),          # iOS 自己会裁圆角，底必须满幅
-    (192, 'icon-192x192.png', True, 0.62),
-    (512, 'icon-512x512.png', True, 0.62),
-    (512, 'icon-512x512-maskable.png', False, 0.48),  # 满幅 + 收进安全圆
+    (180, 'icon-180x180.png', False, 0.62),          # iOS 自己会裁圆角，底必须满幅
+    (192, 'icon-192x192.png', True, 0.70),
+    (512, 'icon-512x512.png', True, 0.70),
+    (512, 'icon-512x512-maskable.png', False, 0.54),  # 满幅 + 收进安全圆
 ]
 
 for size, name, rounded, ratio in JOBS:

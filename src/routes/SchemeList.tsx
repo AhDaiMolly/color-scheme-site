@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../hooks/useApp';
 import { resolveColorItems } from '../utils/color';
-import { generateDefaultSchemeName, generateSchemeId, nowIso } from '../utils/id';
+import { generateSchemeId, nowIso } from '../utils/id';
+import { displaySchemeName, filterSchemesByQuery } from '../utils/scheme';
 import { pullSchemes, pushSchemes } from '../services/sync';
 import { deleteInstance } from '../services/instances';
 import { loadConfig } from '../services/storage';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import SchemeThumb from '../components/SchemeThumb';
 import SchemePreview from '../components/SchemePreview';
 import SchemeCard from '../components/SchemeCard';
 import ImageViewer from '../components/ImageViewer';
@@ -24,10 +24,11 @@ export function SchemeList() {
   const navigate = useNavigate();
   const online = useOnlineStatus();
 
-  const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [viewerSchemeId, setViewerSchemeId] = useState<string | null>(null);
+  /** 搜索词（方案名 / 色彩名称 模糊；色彩编号 HEX 精准） */
+  const [query, setQuery] = useState('');
 
   /** 启动时拉取远端方案 */
   const load = async () => {
@@ -70,12 +71,6 @@ export function SchemeList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const toggleSelect = (id: string) => {
-    setSelected((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  };
-
   /** 复制方案 → 生成副本并进入编辑页（不影响原方案） */
   const copyScheme = (schemeId: string) => {
     const src = schemes.find((s) => s.schemeId === schemeId);
@@ -84,7 +79,7 @@ export function SchemeList() {
     const copy = {
       ...src,
       schemeId: generateSchemeId(),
-      name: `${src.name} 副本`,
+      name: `${displaySchemeName(src.name)} 副本`,
       colors: [...src.colors],
       instances: [...src.instances],
       createdAt: now,
@@ -98,13 +93,14 @@ export function SchemeList() {
   const deleteScheme = async (schemeId: string) => {
     const target = schemes.find((s) => s.schemeId === schemeId);
     if (!target) return;
-    const ok = window.confirm(`确定删除方案「${target.name}」吗？此操作不可撤销。`);
+    const ok = window.confirm(
+      `确定删除方案「${displaySchemeName(target.name)}」吗？此操作不可撤销。`,
+    );
     if (!ok) return;
     // 远端同步 + 实例图清理要几秒，先给即时反馈，别让用户以为没点上
     setMessage({ kind: 'info', text: '正在删除并同步到 GitHub…' });
     const next = schemes.filter((s) => s.schemeId !== schemeId);
     setSchemes(next);
-    setSelected((prev) => prev.filter((x) => x !== schemeId));
 
     const cfg = loadConfig();
     if (!cfg.token || !cfg.repo || !online) return;
@@ -134,19 +130,11 @@ export function SchemeList() {
     }
   };
 
-  /** 并排对比两个方案 */
-  const compare = () => {
-    if (selected.length !== 2) return;
-    const [a, b] = selected;
-    navigate(`/compare/${a}/${b}`);
-  };
-
-  /** 缩略图 = 所选色块按顺序排列的色条 */
-  const renderThumb = (schemeId: string) => {
-    const scheme = schemes.find((s) => s.schemeId === schemeId);
-    if (!scheme) return null;
-    return <SchemeThumb colors={resolveColorItems(colors, scheme.colors)} />;
-  };
+  /** 搜索过滤（方案名 / 色彩名称 模糊；HEX 精准） */
+  const visibleSchemes = useMemo(
+    () => filterSchemesByQuery(schemes, colors, query),
+    [schemes, colors, query],
+  );
 
   /** 大图浏览对应的方案预览 */
   const viewerScheme = viewerSchemeId ? schemes.find((s) => s.schemeId === viewerSchemeId) : null;
@@ -180,26 +168,40 @@ export function SchemeList() {
         </div>
       </header>
 
+      {/* 搜索：方案名（模糊）/ 方案内色彩名称（模糊）/ 色彩编号 HEX（精准） */}
+      <div className={styles.searchWrap}>
+        <input
+          type="search"
+          className={styles.searchInput}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索方案名 / 色彩名称 / 色彩编号 HEX"
+          aria-label="搜索方案"
+          data-testid="scheme-search-input"
+        />
+        {query && (
+          <button
+            type="button"
+            className={styles.searchClear}
+            onClick={() => setQuery('')}
+            aria-label="清空搜索"
+            data-testid="scheme-search-clear"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+      {query && (
+        <p className={styles.searchMeta} data-testid="scheme-search-count">
+          搜索「{query}」命中 {visibleSchemes.length} / {schemes.length} 个方案
+        </p>
+      )}
+
       {message && (
         <div className={`${styles.banner} ${styles[`banner_${message.kind}`]}`} data-testid="scheme-list-message">
           {message.text}
         </div>
       )}
-
-      <div className={styles.toolbar}>
-        <span className={styles.selectedCount} data-testid="selected-count">
-          已选 {selected.length} / 2
-        </span>
-        <button
-          type="button"
-          className={styles.compareBtn}
-          disabled={selected.length !== 2}
-          onClick={compare}
-          data-testid="compare-button"
-        >
-          并排对比
-        </button>
-      </div>
 
       {schemes.length === 0 ? (
         <div className={styles.empty} data-testid="scheme-list-empty">
@@ -213,29 +215,29 @@ export function SchemeList() {
             新增第一个方案
           </button>
         </div>
+      ) : visibleSchemes.length === 0 ? (
+        <div className={styles.empty} data-testid="scheme-list-no-match">
+          <p>没有匹配的方案</p>
+        </div>
       ) : (
-        <div className={styles.list}>
-          {schemes.map((s) => (
+        <div className={styles.list} data-testid="scheme-list-items">
+          {visibleSchemes.map((s) => (
             <SchemeCard
               key={s.schemeId}
               name={s.name}
-              updatedAt={s.updatedAt}
-              thumbnail={renderThumb(s.schemeId)}
-              badge={s.instances.length > 0 ? `${s.instances.length} 张实例图` : undefined}
-              selected={selected.includes(s.schemeId)}
-              showCheckbox
-              onToggleSelect={() => toggleSelect(s.schemeId)}
+              colors={resolveColorItems(colors, s.colors)}
+              onPreview={() => setViewerSchemeId(s.schemeId)}
               onOpen={() => navigate(`/editor/${s.schemeId}`)}
               onEdit={() => navigate(`/editor/${s.schemeId}`)}
               onCopy={() => copyScheme(s.schemeId)}
               onDelete={() => deleteScheme(s.schemeId)}
-              onThumbClick={() => setViewerSchemeId(s.schemeId)}
             />
           ))}
         </div>
       )}
 
-      <ImageViewer open={viewerSchemeId !== null} onClose={() => setViewerSchemeId(null)}>
+      {/* 全屏预览：与编辑页预览完全一致 */}
+      <ImageViewer open={viewerSchemeId !== null} onClose={() => setViewerSchemeId(null)} fullBleed>
         {viewerScheme && (
           <SchemePreview
             colors={viewerColors}

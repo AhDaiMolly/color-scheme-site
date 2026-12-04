@@ -4,8 +4,7 @@ import type { ColorItem, ColorScheme, SchemeInstance } from '../types';
 import { MAX_SCHEME_COLORS, MIN_SCHEME_COLORS, SCHEMA_VERSION } from '../types';
 import { useApp } from '../hooks/useApp';
 import { resolveColorItems } from '../utils/color';
-import { colorNumber } from '../utils/scheme';
-import { generateDefaultSchemeName, generateSchemeId, nowIso } from '../utils/id';
+import { generateSchemeId, nowIso } from '../utils/id';
 import { GithubError } from '../services/github-api';
 import { mergeSchemes, pullSchemes, pushSchemes } from '../services/sync';
 import { exportSchemesToFile, loadConfig } from '../services/storage';
@@ -42,7 +41,9 @@ export function SchemeEditor() {
   const generatedIdRef = useRef<string>(generateSchemeId());
   const targetId = existing?.schemeId ?? generatedIdRef.current;
 
-  const [name, setName] = useState<string>(() => existing?.name ?? generateDefaultSchemeName());
+  // v11：新增方案时名称**默认置空**（不再预填「未命名方案+日期」）；
+  // 保存时若仍为空就存空串，界面上用「未命名方案」兜底显示。
+  const [name, setName] = useState<string>(() => existing?.name ?? '');
   const [selected, setSelected] = useState<string[]>(() => existing?.colors ?? []);
   const [instances, setInstances] = useState<SchemeInstance[]>(() => existing?.instances ?? []);
   const [notes, setNotes] = useState<string>(existing?.notes ?? '');
@@ -87,11 +88,15 @@ export function SchemeEditor() {
     [colors, selected],
   );
 
+  /**
+   * v11 多选：点选即加入方案（按点选顺序），再点一次取消。
+   * 面板不再自动关闭，用户可以连续点多个色块。
+   */
   const pickColor = (color: ColorItem) => {
-    setPickerOpen(false);
     const idx = selected.indexOf(color.id);
     if (idx >= 0) {
-      showToast({ kind: 'info', text: `色卡 ${colorNumber(color.id)} 已在第 ${idx + 1} 位` });
+      setSelected(selected.filter((x) => x !== color.id));
+      showToast({ kind: 'info', text: `已取消 ${color.name}` });
       return;
     }
     if (selected.length >= MAX_SCHEME_COLORS) {
@@ -99,6 +104,10 @@ export function SchemeEditor() {
       return;
     }
     setSelected([...selected, color.id]);
+    showToast({
+      kind: 'info',
+      text: `已加入 ${color.name}（第 ${selected.length + 1} 个）`,
+    });
   };
 
   /** 上移 / 下移：调整色块顺序，第一个永远是主色 */
@@ -115,13 +124,13 @@ export function SchemeEditor() {
     setSelected(selected.filter((_, i) => i !== index));
   };
 
-  /** 组装最终方案对象 */
+  /** 组装最终方案对象（名称为空就存空串） */
   const buildScheme = (): ColorScheme => {
     const now = nowIso();
     const base = existing;
     return {
       schemeId: base?.schemeId ?? targetId,
-      name: name.trim() || generateDefaultSchemeName(),
+      name: name.trim(),
       colors: selected,
       instances,
       notes,
@@ -302,19 +311,20 @@ export function SchemeEditor() {
           className={styles.nameInput}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="方案名称"
+          placeholder="方案名称（留空则显示「未命名方案」）"
           data-testid="scheme-name-input"
           aria-label="方案名称"
         />
       </header>
 
+      {/* 预览：整幅铺满页面宽度（无卡片边框 / 圆角 / 留白），点击进入全屏预览 */}
       <div
-        className={styles.previewWrap}
+        className={styles.previewBleed}
         onClick={() => setPreviewOpen(true)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => { if (e.key === 'Enter') setPreviewOpen(true); }}
-        title="点击看大图"
+        title="点击看全屏预览"
         data-testid="editor-preview-wrap"
       >
         <SchemePreview colors={selectedItems} testId="editor-preview" />
@@ -326,8 +336,8 @@ export function SchemeEditor() {
             setPreviewOpen(true);
           }}
           data-testid="editor-expand-preview"
-          aria-label="看大图"
-          title="看大图"
+          aria-label="看全屏预览"
+          title="看全屏预览"
         >
           ⤢
         </button>
@@ -354,7 +364,7 @@ export function SchemeEditor() {
 
         {selected.length === 0 ? (
           <p className={styles.emptyHint} data-testid="color-list-empty">
-            还没有选择颜色，点「添加色块」从色彩库挑选
+            还没有选择颜色，点「添加色块」从色彩库挑选（可多选）
           </p>
         ) : (
           <div className={styles.colorList} data-testid="color-list">
@@ -376,8 +386,7 @@ export function SchemeEditor() {
                   <span className={styles.colorInfo}>
                     <span className={styles.colorName}>
                       {index === 0 && <em className={styles.primaryBadge}>主色</em>}
-                      <span className={styles.colorNumber}>{colorNumber(colorId)}</span>
-                      {item ? item.name : colorId}
+                      <span className={styles.colorNameText}>{item ? item.name : colorId}</span>
                     </span>
                     <span className={styles.colorHex}>{hex}</span>
                   </span>
@@ -475,9 +484,11 @@ export function SchemeEditor() {
 
       <ColorPicker
         open={pickerOpen}
-        title="选择颜色"
+        title="选择颜色（可多选）"
         colors={colors}
         currentColorId={null}
+        selectedColorIds={selected}
+        footerHint={`已选 ${selected.length} / ${MAX_SCHEME_COLORS} 个色块，第 1 个为主色`}
         onPick={pickColor}
         onClose={() => setPickerOpen(false)}
       />
@@ -525,10 +536,9 @@ export function SchemeEditor() {
         </div>
       )}
 
-      <ImageViewer open={previewOpen} onClose={() => setPreviewOpen(false)}>
-        <div className={styles.largePreview}>
-          <SchemePreview colors={selectedItems} testId="editor-preview-large" />
-        </div>
+      {/* 全屏预览：与「我的方案」详情页预览完全一致（同一个全屏容器） */}
+      <ImageViewer open={previewOpen} onClose={() => setPreviewOpen(false)} fullBleed>
+        <SchemePreview colors={selectedItems} testId="editor-preview-large" />
       </ImageViewer>
     </div>
   );

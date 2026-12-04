@@ -1,105 +1,90 @@
 .card {
-  display: flex;
-  gap: 10px;
-  padding: 10px;
   background: #fff;
   border: 1px solid #F2E4EB;
   border-radius: 14px;
-  align-items: flex-start;
+  overflow: hidden;
   position: relative;
 }
 
-.selected {
+/* 左滑容器：裁掉滑出边界，按钮层藏在右侧 */
+.swipeWrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.swiped {
   border-color: #FF1493;
   box-shadow: 0 0 0 2px rgba(255, 20, 147, 0.16);
 }
 
-.checkbox {
-  width: 20px;
-  height: 20px;
-  accent-color: #FF1493;
-  margin-top: 6px;
-  flex: 0 0 auto;
+/* 左滑露出的隐藏操作按钮 */
+.actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 192px;
+  display: flex;
+  align-items: stretch;
+  z-index: 0;
 }
 
-/* 缩略图：色条是横向排列，容器改成横向比例 */
-.thumb {
-  width: 92px;
-  height: 60px;
-  flex: 0 0 auto;
-  border-radius: 10px;
-  background: #FFF6FA;
-  border: 1px solid #F4E6EC;
-  overflow: hidden;
+.action {
+  flex: 1 1 0;
+  border: none;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.action:active {
+  filter: brightness(0.9);
+}
+
+.editAction {
+  background: #FF69B4;
+}
+
+.copyAction {
+  background: #7C8CF8;
+}
+
+.deleteAction {
+  background: #E05A5A;
+}
+
+/* 内容层：左滑时整体左移，露出右侧按钮 */
+.content {
+  position: relative;
+  z-index: 1;
+  background: #fff;
+  transition: transform 0.22s ease;
+  will-change: transform;
+}
+
+/* 色块一行平铺，铺满整行 */
+.colorRow {
+  width: 100%;
   cursor: pointer;
 }
-.thumb:active {
-  transform: scale(0.96);
+
+.colorRow > * {
+  border-radius: 0;
 }
 
-.thumbPlaceholder {
-  font-size: 11px;
-  color: #BBB;
-}
-
-.body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
+/* 方案名显示在色条下方 */
 .name {
+  padding: 8px 12px 10px;
   font-size: 14.5px;
   font-weight: 600;
   color: #333;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.time {
-  font-size: 11.5px;
-  color: #999;
-}
-
-.badge {
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  color: #C2185B;
-  background: #FFF0F6;
-  border: 1px solid #F6DCE8;
-}
-
-.actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.action {
-  border: 1px solid #F0D9E3;
-  background: #FFF6FA;
-  color: #C2185B;
-  font-size: 11.5px;
-  padding: 4px 11px;
-  border-radius: 999px;
   cursor: pointer;
-  font-family: inherit;
-}
-
-.action:active {
-  background: #FFE7F0;
-}
-
-.danger {
-  border-color: #F3D5D5;
-  background: #FFF6F6;
-  color: #C0392B;
 }

@@ -2,9 +2,9 @@
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 200px;
   overflow: hidden;
-  border-radius: 12px;
+  /* v11：全屏预览 → 去掉卡片圆角与留白容器 */
+  border-radius: 0;
   isolation: isolate;
 }
 
@@ -15,16 +15,16 @@
   background: transparent;
 }
 
-/* 主色编号标注：放在铺底区域左下角 */
+/* 主色标注：放在铺底区域左下角，只有「HEX + 名称」两项 */
 .primaryLabel {
   position: absolute;
   left: 12px;
   bottom: 12px;
   z-index: 2;
-  max-width: 62%;
+  max-width: 70%;
   padding: 6px 10px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -33,27 +33,17 @@
   -webkit-backdrop-filter: blur(2px);
 }
 
-.primaryBadge {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.28);
-}
-
-/* 辅色小方块：纵向排列在预览右侧 */
+/* 辅色小方块：屏幕右侧竖向排列，gap = 0（无缝紧密） */
 .rail {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
+  top: 0;
+  right: 0;
+  bottom: 0;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 10px;
+  justify-content: flex-start;
+  gap: 0;
   align-items: flex-end;
 }
 
@@ -61,33 +51,32 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  /* 紧密排列：紧贴上一块，不留缝隙 */
+  margin: 0;
+  padding: 0;
 }
 
+/* 辅色方块：边长 = 屏幕宽度的 1/4（25vw），无白边 / 无描边 / 无阴影 */
 .swatch {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  border-radius: 6px;
-  box-shadow:
-    0 0 0 1.5px rgba(255, 255, 255, 0.85),
-    0 1px 4px rgba(0, 0, 0, 0.22);
+  width: 25vw;
+  height: 25vw;
+  flex: 0 0 25vw;
+  border: none;
+  outline: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .railLabel {
   padding: 2px 6px;
   border-radius: 6px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.35;
   font-weight: 600;
   white-space: nowrap;
   background: rgba(255, 255, 255, 0.16);
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
-}
-
-.railIndex {
-  margin-right: 4px;
-  opacity: 0.85;
 }
 
 /* 空态：还没选色 */

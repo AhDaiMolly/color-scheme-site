@@ -2,14 +2,14 @@
  * 端到端冒烟脚本（v3「色彩」）：在真实 Chromium 中跑构建产物 dist/。
  *
  * 覆盖：
- *  一 身份与导航（title/apple-title=色彩、三个页签无样式库）
+ *  一 身份与导航（title/apple-title=色彩、三个纯文字页签、无 emoji）
  *  二 色彩库（色卡 / 大图 HEX / 复制 / 搜索 / 筛选）
- *  三 设置页（配置保存 / 连接测试 / 版本 v10 / 无渲染引擎项 / iOS 换图标提示）
- *  四 我的方案（v2 与旧格式兼容、色条缩略图、实例徽标、新增入口）
- *  五 新增方案（2~5 色、主色铺底、辅色右侧小方块、编号标注、排序、实例上传/看图/删除、保存）
- *  六 列表回读（新方案色条缩略图）
- *  七 并排对比（新式预览 + 色位差异表 + 横屏沉浸）
- *  八 PWA（manifest/title/图标/SW 版本）
+ *  三 设置页（配置保存 / 连接测试 / 版本 v11 / 无渲染引擎项 / iOS 换图标提示）
+ *  四 我的方案（色块一行平铺 / 名称在色条下方 / 无更新时间与实例数 / 左滑露出三按钮）
+ *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注只有 HEX+名称 / 辅色 25vw 无缝无边 / 保存）
+ *  六 列表回读（新方案色条顺序）
+ *  七 并排对比已下线（无入口 / 无路由）+ 搜索三口径（方案名模糊 / 色彩名模糊 / HEX 精准）
+ *  八 PWA（manifest/title/图标像素/SW v11）
  *  九 安全（令牌只发 api.github.com、不外发、不进 URL）
  *
  * 用法：
@@ -70,6 +70,17 @@ let remoteSchemes = [
     notes: '',
     createdAt: '2026-11-27T11:00:00.000Z',
     updatedAt: '2026-11-27T11:00:00.000Z',
+    schemaVersion: 2,
+  },
+  {
+    // v11 要求 7：远端存空名，界面以「未命名方案」兜底显示
+    schemeId: 'scheme_smoke_c',
+    name: '',
+    colors: ['color_020', 'color_030'],
+    instances: [],
+    notes: '',
+    createdAt: '2026-11-27T12:00:00.000Z',
+    updatedAt: '2026-11-27T12:00:00.000Z',
     schemaVersion: 2,
   },
 ];
@@ -147,6 +158,74 @@ async function dispatchClick(page, selector) {
     return true;
   });
   if (!ok) throw new Error(`未找到元素：${selector}`);
+}
+
+/** 解码 PNG（8bit，colorType 2/6）原始 RGBA 像素，用于图标逐像素校验 */
+function decodePngRgba(file) {
+  const buf = fs.readFileSync(file);
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 6;
+  const idat = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.toString('ascii', pos + 4, pos + 8);
+    const body = buf.subarray(pos + 8, pos + 8 + len);
+    if (type === 'IHDR') {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      colorType = body[9];
+    } else if (type === 'IDAT') {
+      idat.push(body);
+    } else if (type === 'IEND') {
+      break;
+    }
+    pos += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 0;
+  if (!channels) throw new Error(`不支持的 PNG colorType=${colorType}`);
+  const bpp = channels;
+  const stride = width * bpp;
+  const out = Buffer.alloc(height * stride);
+  let src = 0;
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[src];
+    src += 1;
+    const row = raw.subarray(src, src + stride);
+    src += stride;
+    const cur = out.subarray(y * stride, (y + 1) * stride);
+    const prev = y > 0 ? out.subarray((y - 1) * stride, y * stride) : null;
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev ? prev[x] : 0;
+      const c = prev && x >= bpp ? prev[x - bpp] : 0;
+      let v = row[x];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      cur[x] = v & 0xff;
+    }
+  }
+  return {
+    width,
+    height,
+    data: out,
+    at(x, y) {
+      const i = y * stride + x * bpp;
+      return channels === 4
+        ? [out[i], out[i + 1], out[i + 2], out[i + 3]]
+        : [out[i], out[i + 1], out[i + 2], 255];
+    },
+  };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -350,6 +429,8 @@ async function main() {
         labels: Array.from(bar.querySelectorAll('a')).map((a) => (a.textContent || '').trim()),
         hrefs: Array.from(bar.querySelectorAll('a')).map((a) => a.getAttribute('href') || ''),
         bodyText: document.body.innerText,
+        iconNodes: bar.querySelectorAll('img, svg, picture, i').length,
+        html: bar.innerHTML,
       };
     });
     check(
@@ -360,6 +441,10 @@ async function main() {
         nav.labels[2].includes('设置'),
       nav.labels.join(' | '),
     );
+    // v11 要求 8：页签为纯文字，不带任何图标节点 / emoji
+    check('页签为纯文字（DOM 内无 img/svg 等图标节点）', nav.iconNodes === 0, `图标节点 ${nav.iconNodes} 个`);
+    check('页签文案精确等于 色彩库/我的方案/设置', JSON.stringify(nav.labels) === JSON.stringify(['色彩库', '我的方案', '设置']), nav.labels.join('|'));
+    check('页签不含 emoji', !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(nav.html), nav.html.slice(0, 80));
     check('导航中无「样式库」入口', !nav.labels.some((l) => l.includes('样式库')), nav.labels.join(','));
     check('整页文案不含「样式库」', !nav.bodyText.includes('样式库'), nav.bodyText.includes('样式库') ? '出现了' : '未出现');
     await shot(page, '01-nav-three-tabs.png');
@@ -447,7 +532,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v10（3.0.0）', /v10/.test(settingsInfo.version) && /3\.0\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v11（3.1.0）', /v11/.test(settingsInfo.version) && /3\.1\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -462,28 +547,126 @@ async function main() {
     });
     await page.waitForSelector('[data-testid="scheme-list-page"]');
     await page.waitForFunction(
-      () => document.querySelectorAll('[data-testid="scheme-card"]').length === 2,
+      () => document.querySelectorAll('[data-testid="scheme-card"]').length === 3,
       { timeout: 8000 },
     );
     const listInfo = await page.evaluate(() => {
       const cards = Array.from(document.querySelectorAll('[data-testid="scheme-card"]'));
       return cards.map((card) => {
         const bars = Array.from(card.querySelectorAll('[data-testid^="scheme-thumb-bars-bar-"]'));
+        const colorRow = card.querySelector('[data-testid="scheme-color-row"]');
+        const nameEl = card.querySelector('[data-testid="scheme-name"]');
+        const rects = bars.map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            top: Math.round(r.top),
+            left: Math.round(r.left),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+          };
+        });
+        const cr = colorRow?.getBoundingClientRect();
+        const nr = nameEl?.getBoundingClientRect();
+        const content = card.querySelector('[data-testid="scheme-content"]');
         return {
-          name: (card.querySelector('[class*="name"]')?.textContent || '').trim(),
+          name: (nameEl?.textContent || '').trim(),
           barCount: bars.length,
           firstBar: bars[0] ? getComputedStyle(bars[0]).backgroundColor : '',
-          badge: (card.querySelector('[data-testid="scheme-badge"]')?.textContent || '').trim(),
+          rects,
+          sameRow: rects.length > 1 ? rects.every((r) => r.top === rects[0].top) : true,
+          equalWidth: rects.length > 1 ? rects.every((r) => r.w === rects[0].w) : true,
+          sumWidth: rects.reduce((s, r) => s + r.w, 0),
+          rowWidth: cr ? Math.round(cr.width) : 0,
+          nameBelow: !!cr && !!nr && nr.top >= cr.bottom - 1,
+          domOrder: content
+            ? Array.from(content.children).map((c) => c.getAttribute('data-testid'))
+            : [],
+          text: (card.innerText || '').replace(/\s+/g, ' ').trim(),
+          hasBadge: !!card.querySelector('[data-testid="scheme-badge"]'),
         };
       });
     });
-    check('列表展示 2 个方案', listInfo.length === 2, `${listInfo.length} 个`);
-    check('方案缩略图为色条（A 方案 3 条）', listInfo[0].barCount === 3, `${listInfo[0].barCount} 条`);
+    check('列表展示 3 个方案', listInfo.length === 3, `${listInfo.length} 个`);
+    check('要求 9：色块一行平铺（A 方案 3 条在同一行）', listInfo[0].barCount === 3 && listInfo[0].sameRow, `${listInfo[0].barCount} 条 sameRow=${listInfo[0].sameRow}`);
+    check('要求 9：平铺色条等宽且铺满整行', listInfo[0].equalWidth && listInfo[0].sumWidth >= listInfo[0].rowWidth - 2, `色条合计 ${listInfo[0].sumWidth}px / 行宽 ${listInfo[0].rowWidth}px`);
     check('色条首块 = 主色 #FFB6C1', listInfo[0].firstBar === 'rgb(255, 182, 193)', listInfo[0].firstBar);
-    check('有实例图的方案显示张数徽标', /1\s*张/.test(listInfo[0].badge), listInfo[0].badge || '无');
+    check(
+      '要求 9：方案名显示在色条下方（DOM 顺序 + 几何位置）',
+      listInfo[0].nameBelow && listInfo[0].domOrder[0] === 'scheme-color-row' && listInfo[0].domOrder[1] === 'scheme-name',
+      JSON.stringify(listInfo[0].domOrder),
+    );
+    check('要求 9：不展示更新时间', !/更新/.test(listInfo[0].text), listInfo[0].text.slice(0, 50));
+    check('要求 9：不展示实例图数量', !listInfo[0].hasBadge && !/\d+\s*张/.test(listInfo[0].text), listInfo[0].text.slice(0, 50));
     const bCard = listInfo.find((c) => c.name.includes('冒烟方案B'));
     check('2 色方案缩略图为 2 条色条', !!bCard && bCard.barCount === 2, bCard ? bCard.barCount : '无');
-    await shot(page, '04-scheme-list-thumbs.png');
+    const cCard = listInfo.find((c) => c.name === '未命名方案');
+    check('要求 7：远端空名方案在列表以「未命名方案」兜底显示', !!cCard, cCard ? cCard.name : '未找到');
+    check('要求 10：我的方案页有搜索框', await has(page, '[data-testid="scheme-search-input"]'));
+
+    // 要求 9：编辑/复制/删除改为左滑露出的隐藏按钮
+    const swipeBox = await page.$eval('[data-testid="scheme-swipe-wrap"]', (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    });
+    await page.mouse.move(swipeBox.x + swipeBox.w - 20, swipeBox.y + swipeBox.h / 2);
+    await page.mouse.down();
+    await page.mouse.move(swipeBox.x + 20, swipeBox.y + swipeBox.h / 2, { steps: 12 });
+    await page.mouse.up();
+    await sleep(400);
+    let swipeState = await page.evaluate(() => {
+      const card = document.querySelector('[data-testid="scheme-card"]');
+      const content = document.querySelector('[data-testid="scheme-content"]');
+      const actions = document.querySelector('[data-testid="scheme-actions"]');
+      return {
+        swiped: card?.getAttribute('data-swiped'),
+        transform: content ? getComputedStyle(content).transform : '',
+        buttons: Array.from(actions?.querySelectorAll('button') || []).map((b) => (b.textContent || '').trim()),
+        actionRight: actions ? Math.round(actions.getBoundingClientRect().right) : 0,
+        contentRight: content ? Math.round(content.getBoundingClientRect().right) : 0,
+      };
+    });
+    let swipePath = '真实鼠标拖拽';
+    if (swipeState.swiped !== 'true') {
+      // Chromium 里 CDP 合成拖拽没走到 React 手势时，回退到同一条 mouse 手势代码路径
+      swipePath = '合成 MouseEvent（与单元测试同一代码路径）';
+      await page.evaluate(() => {
+        const wrap = document.querySelector('[data-testid="scheme-swipe-wrap"]');
+        const r = wrap.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        const mk = (type, x, buttons) =>
+          new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons });
+        const x0 = r.left + r.width - 20;
+        const x1 = r.left + 20;
+        wrap.dispatchEvent(mk('mousedown', x0, 1));
+        for (let i = 1; i <= 12; i += 1) {
+          wrap.dispatchEvent(mk('mousemove', x0 + ((x1 - x0) * i) / 12, 1));
+        }
+        wrap.dispatchEvent(mk('mouseup', x1, 0));
+      });
+      await sleep(400);
+      swipeState = await page.evaluate(() => {
+        const card = document.querySelector('[data-testid="scheme-card"]');
+        const content = document.querySelector('[data-testid="scheme-content"]');
+        const actions = document.querySelector('[data-testid="scheme-actions"]');
+        return {
+          swiped: card?.getAttribute('data-swiped'),
+          transform: content ? getComputedStyle(content).transform : '',
+          buttons: Array.from(actions?.querySelectorAll('button') || []).map((b) => (b.textContent || '').trim()),
+          actionRight: actions ? Math.round(actions.getBoundingClientRect().right) : 0,
+          contentRight: content ? Math.round(content.getBoundingClientRect().right) : 0,
+        };
+      });
+    }
+    check(
+      '要求 9：左滑后露出 编辑/复制/删除 三个隐藏按钮',
+      swipeState.swiped === 'true' && swipeState.buttons.join(',') === '编辑,复制,删除',
+      `swiped=${swipeState.swiped} buttons=${swipeState.buttons.join(',')}（${swipePath}）`,
+    );
+    check('要求 9：左滑后内容层左移 192px（按钮从右侧露出）', /matrix\(1, 0, 0, 1, -192, 0\)/.test(swipeState.transform), `${swipeState.transform}（${swipePath}）`);
+    await shot(page, '04d-scheme-list-swipe-actions.png');
+    // 复位（点内容层收起），不影响后续流程
+    await dispatchClick(page, '[data-testid="scheme-color-row"]');
+    await sleep(300);
 
     // ---------------------------------------------------------------- 五
     console.log('\n【五】新增方案：选色→预览→实例图→保存');
@@ -492,24 +675,44 @@ async function main() {
     const emptyHint = await page.$eval('[data-testid="scheme-editor-page"]', (el) => el.innerText);
     check('新方案空态提示「第 1 个色块即主色」', emptyHint.includes('第 1 个色块即主色'), emptyHint.includes('第 1 个色块即主色') ? '有' : '无');
 
+    // 要求 7：新增方案时方案名称默认置空
+    const nameDefault = await page.$eval('[data-testid="scheme-name-input"]', (el) => el.value);
+    check('要求 7：新增方案时名称输入框默认置空', nameDefault === '', JSON.stringify(nameDefault));
+
+    // 要求 2：多选选色 —— 面板只开一次，连续点选多个色块
+    await dispatchClick(page, '[data-testid="add-color-button"]');
+    await page.waitForSelector('[data-testid="color-picker-overlay"]');
+    const multiHint = await page.$eval('[data-testid="color-picker-multi-hint"]', (el) => el.textContent || '');
+    check('要求 2：选色面板进入多选模式（提示点选加入/再点取消）', multiHint.includes('多选'), multiHint.replace(/\s+/g, ' ').trim());
+
     for (const id of ['color_002', 'color_003', 'color_008']) {
-      await dispatchClick(page, '[data-testid="add-color-button"]');
-      await page.waitForSelector('[data-testid="color-picker-overlay"]');
       await dispatchClick(page, `[data-testid="color-card-${id}"]`);
-      await sleep(150);
-      const stillPicker = await has(page, '[data-testid="color-picker-overlay"]');
-      if (stillPicker) {
-        // 多选模式下选完需要确认关闭
-        await page.keyboard.press('Escape').catch(() => {});
-      }
-    }
-    await sleep(300);
-    if (await has(page, '[data-testid="color-picker-overlay"]')) {
-      await page.$eval('[data-testid="color-picker-overlay"]', (el) =>
-        el.dispatchEvent(new MouseEvent('click', { bubbles: true })),
-      );
       await sleep(250);
     }
+    const stillOpen = await has(page, '[data-testid="color-picker-overlay"]');
+    check('要求 2：多选时面板不自动关闭（可连续点选多个色块）', stillOpen, stillOpen ? '仍打开' : '已关闭');
+    const pickerFooter = await page.$eval('[data-testid="color-picker-footer"]', (el) => el.textContent || '');
+    check(
+      '要求 2：底栏显示「已选 3 / 5 个色块，第 1 个为主色」',
+      pickerFooter.includes('已选 3 / 5') && pickerFooter.includes('第 1 个为主色'),
+      pickerFooter.replace(/\s+/g, ' ').trim(),
+    );
+    const orderBadges = await page.evaluate(() =>
+      ['color_002', 'color_003', 'color_008'].map(
+        (id) => document.querySelector(`[data-testid="color-card-order-${id}"]`)?.textContent?.trim() || '',
+      ),
+    );
+    check('要求 2：色卡上标出点选顺序徽标 1/2/3', orderBadges.join(',') === '1,2,3', orderBadges.join(','));
+    const pressed = await page.evaluate(() =>
+      ['color_002', 'color_003', 'color_008'].map(
+        (id) => document.querySelector(`[data-testid="color-card-${id}"]`)?.getAttribute('aria-pressed'),
+      ),
+    );
+    check('要求 2：已选色卡 aria-pressed=true', pressed.every((p) => p === 'true'), pressed.join(','));
+    await shot(page, '02b-picker-multi-select.png');
+    await dispatchClick(page, '[data-testid="color-picker-done"]');
+    await sleep(350);
+    check('要求 2：点「完成」关闭选色面板', !(await has(page, '[data-testid="color-picker-overlay"]')));
 
     const rows = await waitCount(page, 'color-row-', 3);
     check('选 3 色后色块列表 3 行', rows === 3, `${rows} 行`);
@@ -522,24 +725,80 @@ async function main() {
     const preview = await page.evaluate(() => {
       const el = (id) => document.querySelector(`[data-testid="${id}"]`);
       const rail = el('editor-preview-rail');
+      const swatches = rail ? Array.from(rail.querySelectorAll('[data-testid^="editor-preview-swatch-"]')) : [];
+      const rects = swatches.map((s) => {
+        const r = s.getBoundingClientRect();
+        const cs = getComputedStyle(s);
+        return {
+          top: Math.round(r.top),
+          bottom: Math.round(r.bottom),
+          left: Math.round(r.left),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          border: cs.borderTopWidth,
+          borderStyle: cs.borderTopStyle,
+          shadow: cs.boxShadow,
+          radius: cs.borderTopLeftRadius,
+        };
+      });
+      const previewEl = el('editor-preview');
+      const pr = previewEl?.getBoundingClientRect();
+      const wrap = el('editor-preview-wrap');
+      const wr = wrap?.getBoundingClientRect();
       return {
         primaryBg: getComputedStyle(el('editor-preview')).backgroundColor,
-        primaryNumber: el('editor-preview-primary-number')?.textContent?.trim(),
         primaryHex: el('editor-preview-primary-hex')?.textContent?.trim(),
+        primaryName: el('editor-preview-primary-name')?.textContent?.trim(),
+        hasNumberNode: !!el('editor-preview-primary-number'),
+        primaryLabelText: (el('editor-preview-primary-label')?.textContent || '').replace(/\s+/g, ' ').trim(),
         primaryTextColor: getComputedStyle(el('editor-preview-primary-label')).color,
-        railCount: rail ? rail.querySelectorAll('[data-testid^="editor-preview-swatch-"]').length : 0,
-        label0: el('editor-preview-label-0')?.textContent?.trim() || '',
-        label1: el('editor-preview-label-1')?.textContent?.trim() || '',
+        railCount: swatches.length,
+        rects,
+        label0: (el('editor-preview-label-0')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        label1: (el('editor-preview-label-1')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        previewRadius: getComputedStyle(previewEl).borderTopLeftRadius,
+        previewW: pr ? Math.round(pr.width) : 0,
+        previewLeft: pr ? Math.round(pr.left) : 0,
+        wrapW: wr ? Math.round(wr.width) : 0,
+        wrapMarginLeft: wrap ? getComputedStyle(wrap).marginLeft : '',
+        swatchGap: rects.length > 1 ? rects[1].top - rects[0].bottom : 0,
+        vw: window.innerWidth,
       };
     });
-    check('预览主色全屏铺底（#FF69B4）', preview.primaryBg === 'rgb(255, 105, 180)', preview.primaryBg);
-    check('主色标注含编号 002 与 HEX', preview.primaryNumber === '002' && preview.primaryHex === '#FF69B4', `${preview.primaryNumber} ${preview.primaryHex}`);
-    check('深色主色上使用浅色文字', preview.primaryTextColor === 'rgb(255, 255, 255)', preview.primaryTextColor);
-    check('辅色以 2 个小方块排在右侧', preview.railCount === 2, `${preview.railCount} 个`);
+    check('要求 3：预览主色铺满整个预览区（#FF69B4）', preview.primaryBg === 'rgb(255, 105, 180)', preview.primaryBg);
     check(
-      '辅色方块标注颜色编号（2.003 / 3.008）',
-      preview.label0.includes('003') && preview.label1.includes('008'),
-      `${preview.label0.replace(/\s+/g, ' ')} | ${preview.label1.replace(/\s+/g, ' ')}`,
+      '要求 4：主色标注只有 HEX + 名称（无内部编号节点）',
+      !preview.hasNumberNode && preview.primaryHex === '#FF69B4' && preview.primaryName === '桃红' && !/color_\d+/.test(preview.primaryLabelText) && !/\d{3}/.test(preview.primaryLabelText),
+      `「${preview.primaryLabelText}」`,
+    );
+    check('深色主色上使用浅色文字', preview.primaryTextColor === 'rgb(255, 255, 255)', preview.primaryTextColor);
+    check('要求 5：辅色以 2 个小方块排在右侧', preview.railCount === 2, `${preview.railCount} 个`);
+    check(
+      '要求 4：辅色标注只有 HEX + 名称（不含 003/008 这类编号）',
+      preview.label0 === '#FF0000 樱桃红' && preview.label1 === '#FF7F50 珊瑚' && !/\b00[38]\b/.test(`${preview.label0}${preview.label1}`),
+      `${preview.label0} | ${preview.label1}`,
+    );
+    check(
+      '要求 5：辅色方块边长 = 屏幕宽度 1/4（25vw）',
+      preview.rects.length === 2 && preview.rects.every((r) => r.w === Math.round(preview.vw * 0.25) && r.h === Math.round(preview.vw * 0.25)),
+      `${preview.rects.map((r) => `${r.w}x${r.h}`).join(',')} / 期望 ${Math.round(preview.vw * 0.25)}px`,
+    );
+    check(
+      '要求 5：辅色方块无白边（border 0 / 无阴影 / 无圆角）',
+      preview.rects.every((r) => r.border === '0px' && (r.shadow === 'none' || r.shadow === '') && r.radius === '0px'),
+      preview.rects.map((r) => `border=${r.border} shadow=${r.shadow} radius=${r.radius}`).join(' | '),
+    );
+    check(
+      '要求 5：辅色方块右侧竖向紧密排列（gap=0，贴右边缘）',
+      preview.swatchGap === 0 &&
+        preview.rects[1].top >= preview.rects[0].bottom &&
+        Math.abs(preview.rects[0].left + preview.rects[0].w - (preview.previewLeft + preview.previewW)) <= 2,
+      `gap=${preview.swatchGap} 右边缘=${preview.rects[0].left + preview.rects[0].w}/${preview.previewLeft + preview.previewW}`,
+    );
+    check(
+      '要求 3：预览区无圆角、铺满所在容器（负 margin 出血）',
+      preview.previewRadius === '0px' && preview.previewW >= preview.wrapW - 1 && preview.wrapMarginLeft.startsWith('-'),
+      `radius=${preview.previewRadius} previewW=${preview.previewW} wrapW=${preview.wrapW} marginLeft=${preview.wrapMarginLeft}`,
     );
     await shot(page, '02-editor-new-scheme.png');
 
@@ -550,25 +809,58 @@ async function main() {
     check('下移后第 2 色变为主色（#FF0000）', afterDown === 'rgb(255, 0, 0)', afterDown);
     const upDisabled = await page.evaluate(() => {
       const d = document.querySelector('[data-testid="color-up-0"]');
-      return { disabled: !!d?.disabled, p: document.querySelector('[data-testid="editor-preview-primary-number"]')?.textContent?.trim() };
+      return { disabled: !!d?.disabled, p: document.querySelector('[data-testid="editor-preview-primary-hex"]')?.textContent?.trim() };
     });
-    check('新主色上移按钮禁用（主色不能前移）', upDisabled.disabled === true && upDisabled.p === '003', `disabled=${upDisabled.disabled} 编号=${upDisabled.p}`);
+    check('新主色上移按钮禁用（主色不能前移）', upDisabled.disabled === true && upDisabled.p === '#FF0000', `disabled=${upDisabled.disabled} 主色=${upDisabled.p}`);
     await dispatchClick(page, '[data-testid="color-up-1"]');
     await sleep(250);
     const afterUp = await page.$eval('[data-testid="editor-preview"]', (el) => getComputedStyle(el).backgroundColor);
     check('上移还原后主色回到 #FF69B4', afterUp === 'rgb(255, 105, 180)', afterUp);
 
-    // 大图预览
+    // 大图预览（要求 3：全屏铺满整个视口）
     await dispatchClick(page, '[data-testid="editor-expand-preview"]');
     await page.waitForSelector('[data-testid="editor-preview-large"]');
+    await sleep(400);
     const largeInfo = await page.evaluate(() => {
       const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+      const overlay = el('image-viewer-overlay');
+      const content = el('image-viewer-content');
+      const large = el('editor-preview-large');
+      const cr = content?.getBoundingClientRect();
+      const lr = large?.getBoundingClientRect();
+      const nav = document.querySelector('[data-testid="bottom-nav"]');
       return {
-        bg: getComputedStyle(el('editor-preview-large')).backgroundColor,
-        number: el('editor-preview-large-primary-number')?.textContent?.trim(),
+        bg: getComputedStyle(large).backgroundColor,
+        hasNumberNode: !!el('editor-preview-large-primary-number'),
+        hex: el('editor-preview-large-primary-hex')?.textContent?.trim(),
+        name: el('editor-preview-large-primary-name')?.textContent?.trim(),
+        overlayPadding: getComputedStyle(overlay).padding,
+        contentRadius: getComputedStyle(content).borderTopLeftRadius,
+        contentW: cr ? Math.round(cr.width) : 0,
+        contentH: cr ? Math.round(cr.height) : 0,
+        largeW: lr ? Math.round(lr.width) : 0,
+        largeH: lr ? Math.round(lr.height) : 0,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        navHidden: nav ? getComputedStyle(nav).display === 'none' : false,
       };
     });
-    check('大图预览同样主色铺底并带编号', largeInfo.bg === 'rgb(255, 105, 180)' && largeInfo.number === '002', `${largeInfo.bg} ${largeInfo.number}`);
+    check(
+      '要求 3/4：大图预览主色铺底，标注只有 HEX + 名称',
+      largeInfo.bg === 'rgb(255, 105, 180)' && !largeInfo.hasNumberNode && largeInfo.hex === '#FF69B4' && largeInfo.name === '桃红',
+      `${largeInfo.bg} ${largeInfo.hex} ${largeInfo.name}`,
+    );
+    check(
+      '要求 3：大图预览铺满整个视口（无留白 / 无圆角）',
+      largeInfo.contentW === largeInfo.vw &&
+        largeInfo.contentH === largeInfo.vh &&
+        largeInfo.largeW === largeInfo.vw &&
+        largeInfo.largeH === largeInfo.vh &&
+        largeInfo.overlayPadding === '0px' &&
+        largeInfo.contentRadius === '0px',
+      `content=${largeInfo.contentW}x${largeInfo.contentH} viewport=${largeInfo.vw}x${largeInfo.vh} padding=${largeInfo.overlayPadding} radius=${largeInfo.contentRadius}`,
+    );
+    check('要求 3：全屏预览时隐藏底部导航', largeInfo.navHidden, `navHidden=${largeInfo.navHidden}`);
     await shot(page, '03-editor-preview-large.png');
     await page.$eval('[data-testid="image-viewer-overlay"]', (el) =>
       el.dispatchEvent(new MouseEvent('click', { bubbles: true })),
@@ -678,7 +970,7 @@ async function main() {
     });
     await page.waitForSelector('[data-testid="scheme-list-page"]');
     await page.waitForFunction(
-      () => document.querySelectorAll('[data-testid="scheme-card"]').length === 3,
+      () => document.querySelectorAll('[data-testid="scheme-card"]').length === 4,
       { timeout: 8000 },
     );
     const newCard = await page.evaluate(() => {
@@ -686,11 +978,15 @@ async function main() {
       const card = cards.find((c) => c.innerText.includes('冒烟新方案'));
       if (!card) return null;
       const bars = Array.from(card.querySelectorAll('[data-testid^="scheme-thumb-bars-bar-"]'));
-      return { bars: bars.length, colors: bars.map((b) => getComputedStyle(b).backgroundColor), badge: (card.querySelector('[data-testid="scheme-badge"]')?.textContent || '').trim() };
+      return { bars: bars.length, colors: bars.map((b) => getComputedStyle(b).backgroundColor), badge: (card.querySelector('[data-testid="scheme-badge"]')?.textContent || '').trim(), text: (card.innerText || '').replace(/\s+/g, ' ').trim() };
     });
     check('列表出现新方案卡片', !!newCard, newCard ? '有' : '无');
     check('新方案缩略图为 3 条色条且按所选顺序', !!newCard && newCard.bars === 3 && newCard.colors[0] === 'rgb(255, 105, 180)' && newCard.colors[1] === 'rgb(255, 0, 0)' && newCard.colors[2] === 'rgb(255, 127, 80)', newCard ? newCard.colors.join(' / ') : '无');
-    check('新方案卡片显示实例图徽标', !!newCard && /1\s*张/.test(newCard.badge), newCard ? newCard.badge : '无');
+    check(
+      '要求 9：新方案卡片同样不显示实例图数量 / 更新时间',
+      !!newCard && !/张/.test(newCard.badge) && !/更新/.test(newCard.text),
+      newCard ? `${newCard.badge} | ${newCard.text}` : '无',
+    );
     await shot(page, '04b-scheme-list-after-save.png');
 
     // 删除刚建的方案：schemes.json 先更新，再清理数据仓里的实例图文件
@@ -707,8 +1003,8 @@ async function main() {
     await sleep(1500);
     const leftInstanceFiles = [...files.keys()].filter((k) => k.includes('/instances/'));
     check(
-      '删除方案后远端 schemes.json 不再含该方案（回到删除前的 2 条）',
-      remoteSchemes.length === 2 && !remoteSchemes.some((s) => s.name === '冒烟新方案'),
+      '删除方案后远端 schemes.json 不再含该方案（回到删除前的 3 条）',
+      remoteSchemes.length === 3 && !remoteSchemes.some((s) => s.name === '冒烟新方案'),
       `${remoteSchemes.length} 条`,
     );
     check(
@@ -719,56 +1015,72 @@ async function main() {
     await shot(page, '04c-scheme-list-after-delete.png');
 
     // ---------------------------------------------------------------- 七
-    console.log('\n【七】并排对比（新式预览）');
-    const boxes = await page.$$('[data-testid="scheme-checkbox"]');
-    await boxes[0].click();
-    await boxes[1].click();
-    await sleep(250);
-    const selCount = await page.$eval('[data-testid="selected-count"]', (el) => el.textContent || '');
-    check('勾选 2 个方案后计数为 2', /2/.test(selCount), selCount.trim());
-    await dispatchClick(page, '[data-testid="compare-button"]');
-    await page.waitForSelector('[data-testid="scheme-compare-page"]');
-    const cmp = await page.evaluate(() => ({
-      sides: ['compare-side-0', 'compare-side-1'].filter(
-        (id) => !!document.querySelector(`[data-testid="${id}"]`),
-      ).length,
-      previews: ['compare-preview-0', 'compare-preview-1'].filter(
-        (id) => !!document.querySelector(`[data-testid="${id}"]`),
-      ).length,
-      primary: document.querySelector('[data-testid="compare-preview-0"]')?.getAttribute('data-primary-color') || '',
-      rows: document.querySelectorAll('[data-testid^="compare-row-"]').length,
+    console.log('\n【七】并排对比已下线 + 搜索三口径');
+    const compareGone = await page.evaluate(() => ({
+      checkboxes: document.querySelectorAll('[data-testid="scheme-checkbox"]').length,
+      selectedCount: document.querySelectorAll('[data-testid="selected-count"]').length,
+      compareBtn: document.querySelectorAll('[data-testid="compare-button"]').length,
+      compareText: document.body.innerText.includes('并排对比'),
     }));
-    check('对比页左右各一套新式预览', cmp.sides === 2 && cmp.previews === 2, `sides=${cmp.sides} previews=${cmp.previews}`);
-    check('对比预览带主色数据（无标注时仍可辨色）', cmp.primary.length > 0, cmp.primary);
-    check('对比页有色位差异表', cmp.rows >= 3, `${cmp.rows} 行`);
-    await shot(page, '06-compare.png');
+    check(
+      '要求 6：并排对比入口已移除（无勾选框 / 无计数 / 无对比按钮）',
+      compareGone.checkboxes === 0 && compareGone.selectedCount === 0 && compareGone.compareBtn === 0,
+      JSON.stringify(compareGone),
+    );
+    check('要求 6：界面无「并排对比」文案', !compareGone.compareText, compareGone.compareText ? '仍有' : '已无');
+    await page.evaluate(() => {
+      window.location.hash = '#/compare/scheme_smoke_a/scheme_smoke_b';
+    });
+    await sleep(600);
+    const compareRouteGone = await page.evaluate(() => !!document.querySelector('[data-testid="scheme-compare-page"]'));
+    check('要求 6：对比路由一并移除（直接访问 /compare/x/y 不再进入对比页）', !compareRouteGone, compareRouteGone ? '仍进入对比页' : '未进入');
+    await page.evaluate(() => {
+      window.location.hash = '#/schemes';
+    });
+    await page.waitForSelector('[data-testid="scheme-list-page"]');
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="scheme-card"]').length === 3,
+      { timeout: 8000 },
+    );
 
-    // 横屏沉浸：切到横屏后自动进入沉浸对比；退出沉浸后应出现「横屏全屏对比」按钮，可再次进入
-    await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 2 });
-    await sleep(500);
-    const readImmersive = () =>
-      page.$eval('[data-testid="scheme-compare-page"]', (el) => el.getAttribute('data-immersive'));
-    const immersiveOnLandscape = await readImmersive();
-    check('横屏时对比页自动进入沉浸模式', immersiveOnLandscape === 'true', `data-immersive=${immersiveOnLandscape}`);
-    const hasExitBtn = await has(page, '[data-testid="immersive-exit"]');
-    check('沉浸模式下存在「退出横屏对比」按钮', hasExitBtn, hasExitBtn ? '有' : '无');
-    await shot(page, '06b-compare-immersive.png');
-    if (hasExitBtn) {
-      await dispatchClick(page, '[data-testid="immersive-exit"]');
+    // ---- 要求 10：搜索三口径 ----
+    const searchCount = async (q) => {
+      await setInput(page, '[data-testid="scheme-search-input"]', q);
       await sleep(400);
-      const immersiveAfterExit = await readImmersive();
-      check('可退出横屏沉浸模式', immersiveAfterExit !== 'true', `data-immersive=${immersiveAfterExit}`);
-      const hasLandscapeBtn = await has(page, '[data-testid="landscape-enter"]');
-      check('退出沉浸后出现「横屏全屏对比」按钮', hasLandscapeBtn, hasLandscapeBtn ? '有' : '无');
-      if (hasLandscapeBtn) {
-        await dispatchClick(page, '[data-testid="landscape-enter"]');
-        await sleep(400);
-        const immersiveAgain = await readImmersive();
-        check('点击按钮可再次进入横屏沉浸模式', immersiveAgain === 'true', `data-immersive=${immersiveAgain}`);
-      }
-    }
-    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
-    await sleep(300);
+      return page.$$eval('[data-testid="scheme-card"]', (els) => els.length);
+    };
+    // 口径 1：方案名模糊（子串）
+    const byName = await searchCount('冒烟');
+    check('要求 10·方案名模糊：「冒烟」命中 2 个方案', byName === 2, `${byName} 个`);
+    const byNamePartial = await searchCount('方案A');
+    check('要求 10·方案名模糊（子串）：「方案A」命中 1 个', byNamePartial === 1, `${byNamePartial} 个`);
+    const byNameMiss = await searchCount('方案AB');
+    check('要求 10·方案名非子串不命中：「方案AB」命中 0 个', byNameMiss === 0, `${byNameMiss} 个`);
+    // 口径 2：方案内色彩名称模糊
+    const byColorName = await searchCount('樱花粉');
+    check('要求 10·色彩名称模糊：「樱花粉」命中 1 个（方案A）', byColorName === 1, `${byColorName} 个`);
+    const byColorNamePartial = await searchCount('樱');
+    check('要求 10·色彩名称模糊（子串）：「樱」命中 1 个', byColorNamePartial === 1, `${byColorNamePartial} 个`);
+    const byColorNameMiss = await searchCount('奶白');
+    check('要求 10·色彩名称不存在时不命中：「奶白」命中 0 个', byColorNameMiss === 0, `${byColorNameMiss} 个`);
+    await shot(page, '04e-search-color-name.png');
+    // 口径 3：色彩编号（HEX）精准
+    const byHex = await searchCount('#FFB6C1');
+    check('要求 10·HEX 精准：「#FFB6C1」命中 1 个（color_001）', byHex === 1, `${byHex} 个`);
+    const byHexLower = await searchCount('ffb6c1');
+    check('要求 10·HEX 精准（大小写不敏感）：「ffb6c1」命中 1 个', byHexLower === 1, `${byHexLower} 个`);
+    const byHexPartial = await searchCount('#FFB6');
+    check('要求 10·HEX 部分不命中：「#FFB6」命中 0 个', byHexPartial === 0, `${byHexPartial} 个`);
+    const byHexPartial2 = await searchCount('#FFB6C');
+    check('要求 10·HEX 部分不命中：「#FFB6C」命中 0 个', byHexPartial2 === 0, `${byHexPartial2} 个`);
+    const byHexMiss = await searchCount('#123456');
+    check('要求 10·HEX 不存在时不命中：「#123456」命中 0 个', byHexMiss === 0, `${byHexMiss} 个`);
+    await shot(page, '04f-search-hex.png');
+    const searchMeta = await page.$eval('[data-testid="scheme-search-count"]', (el) => el.textContent || '');
+    check('要求 10：搜索结果显示命中计数', /命中\s*0\s*\/\s*3/.test(searchMeta), searchMeta.replace(/\s+/g, ' ').trim());
+    await setInput(page, '[data-testid="scheme-search-input"]', '');
+    await sleep(400);
+    check('要求 10：清空搜索后恢复全部方案', (await page.$$eval('[data-testid="scheme-card"]', (e) => e.length)) === 3);
 
     // ---------------------------------------------------------------- 八
     console.log('\n【八】PWA 产物（manifest / 图标 / SW）');
@@ -778,19 +1090,40 @@ async function main() {
     check('manifest theme_color 粉色不变', String(manifest.theme_color).toLowerCase() === '#ff69b4', manifest.theme_color);
     check('manifest display=standalone', manifest.display === 'standalone', manifest.display);
     const icons = manifest.icons || [];
-    check('manifest 声明 3 个图标（180/192/512）', icons.length === 3, icons.map((i) => i.sizes).join(','));
+    check('manifest 声明 3 个图标（192 / 512 / 512-maskable）', icons.length === 3, icons.map((i) => `${i.sizes}${i.purpose === 'maskable' ? '(maskable)' : ''}`).join(','));
     const pngMagic = Buffer.from('89504e470d0a1a0a', 'hex');
+    /** 读 PNG IHDR 宽高（字节 16..24） */
+    const pngSize = (file) => {
+      const b = fs.readFileSync(file);
+      return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+    };
     for (const icon of icons) {
       const rel = icon.src.replace(BASE, '');
       const file = path.join(DIST, rel);
       const ok = fs.existsSync(file) && fs.readFileSync(file).subarray(0, 8).equals(pngMagic) && fs.statSync(file).size > 1024;
       check(`图标可用：${icon.sizes}`, ok, ok ? `${(fs.statSync(file).size / 1024).toFixed(1)} KB` : '缺失/非 PNG');
     }
+    // 要求 1：180 / 192 / 512 / 512-maskable 全套存在且尺寸正确
+    const iconExpect = [
+      ['icon-180x180.png', 180],
+      ['icon-192x192.png', 192],
+      ['icon-512x512.png', 512],
+      ['icon-512x512-maskable.png', 512],
+    ];
+    for (const [name, size] of iconExpect) {
+      const file = path.join(DIST, 'icons', name);
+      const exists = fs.existsSync(file);
+      const dim = exists ? pngSize(file) : { w: 0, h: 0 };
+      check(`要求 1：图标 ${name} 存在且为 ${size}×${size}`, exists && dim.w === size && dim.h === size, `${dim.w}×${dim.h}`);
+    }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v10', cacheName === 'color-scheme-v10', cacheName);
+    check('SW 缓存版本递增为 v11', cacheName === 'color-scheme-v11', cacheName);
     const distFiles = fs.readdirSync(path.join(DIST, 'icons'));
     check('dist 含 180 图标', distFiles.some((f) => f.includes('180')), distFiles.join(','));
+    const plain512 = fs.readFileSync(path.join(DIST, 'icons', 'icon-512x512.png'));
+    const mask512 = fs.readFileSync(path.join(DIST, 'icons', 'icon-512x512-maskable.png'));
+    check('要求 1：maskable 版本与普通版内容不同', !plain512.equals(mask512), `普通 ${plain512.length}B / maskable ${mask512.length}B`);
 
     // 图标外观截图（读文件转 data URL，不发外部请求）
     const iconPage = await browser.newPage();
@@ -798,10 +1131,117 @@ async function main() {
     const iconB64 = fs.readFileSync(path.join(DIST, 'icons', 'icon-512x512.png')).toString('base64');
     await iconPage.setContent(
       `<body style="margin:0;display:grid;place-items:center;height:100vh;background:#FFF0F5">
-         <img src="data:image/png;base64,${iconB64}" width="320" height="320" style="border-radius:72px;box-shadow:0 8px 24px rgba(0,0,0,.18)">
+         <img id="icon" src="data:image/png;base64,${iconB64}" width="320" height="320" style="border-radius:72px;box-shadow:0 8px 24px rgba(0,0,0,.18)">
        </body>`,
     );
+    await iconPage.waitForFunction(
+      () => {
+        const i = document.getElementById('icon');
+        return !!i && i.complete && i.naturalWidth > 0;
+      },
+      { timeout: 10000 },
+    );
     await sleep(250);
+    // 要求 1：像素级验证 —— 浅米色底 + 多个不规则彩色方块叠加（读 PNG 原始像素，不受 alpha 合成影响）
+    const iconPixels = await iconPage.evaluate(() => {
+      const img = document.getElementById('icon');
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const at = (x, y) => {
+        const i = (y * c.width + x) * 4;
+        return [d[i], d[i + 1], d[i + 2]];
+      };
+      const corners = [at(2, 2), at(c.width - 3, 2), at(2, c.height - 3), at(c.width - 3, c.height - 3)];
+      const buckets = new Set();
+      let saturated = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        if (mx - mn >= 45) {
+          saturated += 1;
+          buckets.add(`${r >> 5}-${g >> 5}-${b >> 5}`);
+        }
+      }
+      return { corners, buckets: buckets.size, saturated, size: [c.width, c.height] };
+    });
+    const rawIcon = decodePngRgba(path.join(DIST, 'icons', 'icon-512x512.png'));
+    const rawCorners = [
+      rawIcon.at(2, 2),
+      rawIcon.at(rawIcon.width - 3, 2),
+      rawIcon.at(2, rawIcon.height - 3),
+      rawIcon.at(rawIcon.width - 3, rawIcon.height - 3),
+    ];
+    // make-icons.py 真实设计：rounded=False 的满幅图四角不透明米色，rounded=True 的圆角图四角透明
+    const rawMask = decodePngRgba(path.join(DIST, 'icons', 'icon-512x512-maskable.png'));
+    const maskCorners = [
+      rawMask.at(2, 2),
+      rawMask.at(rawMask.width - 3, 2),
+      rawMask.at(2, rawMask.height - 3),
+      rawMask.at(rawMask.width - 3, rawMask.height - 3),
+    ];
+    const raw180 = decodePngRgba(path.join(DIST, 'icons', 'icon-180x180.png'));
+    const corners180 = [
+      raw180.at(2, 2),
+      raw180.at(raw180.width - 3, 2),
+      raw180.at(2, raw180.height - 3),
+      raw180.at(raw180.width - 3, raw180.height - 3),
+    ];
+    const isCream = ([r, g, b, a]) => a === 255 && r > 225 && g > 205 && b > 175 && r - b < 75;
+    check(
+      '要求 1：满幅图标四角为不透明浅米色底（apple-touch 180 + maskable，读原始像素）',
+      maskCorners.every(isCream) && corners180.every(isCream),
+      `maskable ${maskCorners.map((c) => `rgb(${c[0]},${c[1]},${c[2]}) a=${c[3]}`).join(' | ')} || 180 ${corners180.map((c) => `rgb(${c[0]},${c[1]},${c[2]}) a=${c[3]}`).join(' | ')}`,
+    );
+    check(
+      '要求 1：圆角图标（192 / 512）四角为透明，无米色溢出',
+      rawCorners.every((c) => c[3] === 0),
+      rawCorners.map((c) => `rgb(${c[0]},${c[1]},${c[2]}) a=${c[3]}`).join(' | '),
+    );
+    let creamPixels = 0;
+    for (let i = 0; i < rawIcon.data.length; i += 4) {
+      const r = rawIcon.data[i];
+      const g = rawIcon.data[i + 1];
+      const b = rawIcon.data[i + 2];
+      const a = rawIcon.data[i + 3];
+      if (a < 200) continue;
+      if (r > 225 && g > 205 && b > 175 && r - b < 75) creamPixels += 1;
+    }
+    const creamRatio = creamPixels / (rawIcon.width * rawIcon.height);
+    check(
+      '要求 1：米色底覆盖画面 ≥55%（其余为彩色方块叠加）',
+      creamRatio >= 0.55,
+      `${(creamRatio * 100).toFixed(1)}%（${creamPixels}/${rawIcon.width * rawIcon.height}）`,
+    );
+    check(
+      '要求 1：图标内含多个（≥4 组）彩色方块叠加',
+      iconPixels.buckets >= 4 && iconPixels.saturated > 500,
+      `色相桶 ${iconPixels.buckets} 个，彩色像素 ${iconPixels.saturated}`,
+    );
+    const rawBuckets = new Set();
+    let rawSaturated = 0;
+    for (let i = 0; i < rawIcon.data.length; i += 4) {
+      const r = rawIcon.data[i];
+      const g = rawIcon.data[i + 1];
+      const b = rawIcon.data[i + 2];
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      if (mx - mn >= 45) {
+        rawSaturated += 1;
+        rawBuckets.add(`${r >> 5}-${g >> 5}-${b >> 5}`);
+      }
+    }
+    check(
+      '要求 1：原始像素里彩色方块占位 ≥4 组、覆盖 ≥10% 画面',
+      rawBuckets.size >= 4 && rawSaturated > (rawIcon.width * rawIcon.height) / 10,
+      `色相桶 ${rawBuckets.size} 组，彩色像素 ${rawSaturated}/${rawIcon.width * rawIcon.height}`,
+    );
     await shot(iconPage, '08-app-icon.png');
     await iconPage.close();
 

@@ -68,3 +68,40 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* 多选模式提示条 */
+.multiHint {
+  padding: 0 16px 8px;
+  font-size: 12px;
+  color: #C2185B;
+  background: #FFF0F6;
+  border-bottom: 1px solid #F6DCE8;
+}
+
+/* 多选模式底部条：已选数量 + 完成 */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px 12px;
+  border-top: 1px solid #F3E7EC;
+  background: #fff;
+}
+
+.footerText {
+  font-size: 12.5px;
+  color: #8A8A8A;
+}
+
+.doneBtn {
+  border: none;
+  background: #FF69B4;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 8px 20px;
+  border-radius: 999px;
+  cursor: pointer;
+}

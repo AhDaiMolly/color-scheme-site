@@ -1,21 +1,21 @@
 import type { ColorItem } from '../../types';
-import { colorNumber } from '../../utils/scheme';
 import { readableTextOn } from '../../utils/color';
 import styles from './SchemePreview.module.css';
 
 export interface SchemePreviewProps {
   /** 已按方案顺序解析好的颜色条目（colors[0] 为主色） */
   colors: ColorItem[];
-  /** 是否显示颜色编号标注 */
+  /** 是否显示颜色标注（HEX + 名称） */
   showLabels?: boolean;
   testId?: string;
 }
 
 /**
- * 新式方案预览：
- * - 主色（colors[0]）全屏铺底；
- * - 辅色（colors[1..]）以小方块纵向排列在预览右侧；
- * - 每个色块旁标注「编号 · 名称 · HEX」。
+ * 方案预览（v11 全屏版）：
+ * - 主色（colors[0]）铺满整个视口；
+ * - 辅色（colors[1..]）以 25vw 见方的小方块在右侧竖向**无缝紧密**排列
+ *   （无白边、无描边、无阴影、gap = 0）；
+ * - 标注只给两项：**HEX 十六进制 + 色彩名称**（不再出现 color_002 这类内部编号）。
  */
 export function SchemePreview({
   colors,
@@ -52,12 +52,9 @@ export function SchemePreview({
           data-testid={`${testId}-primary-label`}
           style={{ color: textColor }}
         >
-          <span className={styles.primaryBadge}>主色</span>
-          <span data-testid={`${testId}-primary-number`}>{colorNumber(primary.id)}</span>
-          {' · '}
-          <span>{primary.name}</span>
-          {' · '}
           <span data-testid={`${testId}-primary-hex`}>#{primary.hex}</span>
+          {' '}
+          <span data-testid={`${testId}-primary-name`}>{primary.name}</span>
         </div>
       )}
 
@@ -72,12 +69,9 @@ export function SchemePreview({
                   data-color-id={c.id}
                   style={{ color: textColor }}
                 >
-                  <span className={styles.railIndex}>{i + 2}.</span>
-                  {colorNumber(c.id)}
-                  {' · '}
-                  {c.name}
-                  {' · '}
                   <span data-testid={`${testId}-hex-${i}`}>#{c.hex}</span>
+                  {' '}
+                  <span data-testid={`${testId}-name-${i}`}>{c.name}</span>
                 </span>
               )}
               <span

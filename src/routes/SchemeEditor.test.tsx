@@ -36,12 +36,26 @@ function renderEditor() {
   );
 }
 
-/** 打开选色面板并挑一个颜色 */
-async function pick(colorId: string) {
+/**
+ * v11 多选：选色面板**不再自动关闭**，一次打开可以连续点选多个色块。
+ * 这里：打开面板 → 点一个色卡 → 等到色块列表里多了一项。
+ */
+async function openPicker() {
   fireEvent.click(screen.getByTestId('add-color-button'));
   await waitFor(() => expect(screen.getByTestId('color-picker-overlay')).toBeTruthy());
+}
+
+/** 在已打开的选色面板里点选一个色卡 */
+async function pickInPicker(colorId: string) {
+  const before = rowCount();
   fireEvent.click(screen.getByTestId(`color-card-${colorId}`));
-  await waitFor(() => expect(screen.queryByTestId('color-picker-overlay')).toBeNull());
+  await waitFor(() => expect(rowCount()).not.toBe(before));
+}
+
+/** 打开选色面板并挑一个颜色（面板保持打开，可继续选） */
+async function pick(colorId: string) {
+  await openPicker();
+  await pickInPicker(colorId);
 }
 
 function stubImagePipeline() {
@@ -113,17 +127,20 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
         .getByTestId('editor-preview-rail')
         .querySelectorAll('[data-testid^="editor-preview-swatch-"]'),
     ).toHaveLength(2);
-    // 编号标注
-    expect(screen.getByTestId('editor-preview-primary-number').textContent).toBe('002');
-    expect(screen.getByTestId('editor-preview-label-0').textContent).toContain('003');
+    // 标注只有 HEX + 名称，没有内部编号
+    expect(screen.getByTestId('editor-preview-primary-hex').textContent).toBe('#FF69B4');
+    expect(screen.getByTestId('editor-preview-primary-name').textContent).toBe('桃红');
+    expect(screen.queryByTestId('editor-preview-primary-number')).toBeNull();
+    expect(screen.getByTestId('editor-preview-hex-0').textContent).toBe('#FF0000');
+    expect(screen.getByTestId('editor-preview-name-0').textContent).toBe('樱桃红');
   });
 
-  it('重复选同一色卡会被拒绝并提示位置', async () => {
+  it('重复点同一色卡 = 取消选中（v11 多选可点可撤）', async () => {
     renderEditor();
     await pick('color_002');
-    await pick('color_002');
-    expect(rowCount()).toBe(1);
-    expect(screen.getByTestId('editor-toast').textContent).toContain('已在第 1 位');
+    await pickInPicker('color_002');
+    expect(rowCount()).toBe(0);
+    expect(screen.getByTestId('editor-toast').textContent).toContain('已取消');
   });
 
   it('最多 5 个色块，第 6 个被拦下', async () => {
@@ -131,9 +148,11 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
     for (const id of ['color_001', 'color_002', 'color_003', 'color_008', 'color_010']) {
       await pick(id);
     }
-    await pick('color_012');
+    fireEvent.click(screen.getByTestId('color-card-color_012'));
+    await waitFor(() =>
+      expect(screen.getByTestId('editor-toast').textContent).toContain('最多 5 个'),
+    );
     expect(rowCount()).toBe(5);
-    expect(screen.getByTestId('editor-toast').textContent).toContain('最多 5 个');
   });
 
   it('上移 / 下移改变顺序，主色随之切换（第一永远是主色）', async () => {
@@ -331,5 +350,141 @@ describe('方案实例图（多张上传 / 大图 / 删除）', () => {
     expect(del).toBeTruthy();
     const delBody = JSON.parse((del![1] as RequestInit).body as string);
     expect(delBody.sha).toBe('file_sha');
+  });
+});
+
+describe('v11 多选选色流程', () => {
+  it('面板一次打开可连续点选多个色块，按点选顺序入方案，面板不自动关闭', async () => {
+    renderEditor();
+    await openPicker();
+
+    // 面板给出多选提示
+    expect(screen.getByTestId('color-picker-multi-hint').textContent).toContain('多选模式');
+
+    // 连续点 3 个（面板全程保持打开）
+    await pickInPicker('color_003');
+    expect(screen.getByTestId('color-picker-overlay')).toBeTruthy();
+    await pickInPicker('color_002');
+    expect(screen.getByTestId('color-picker-overlay')).toBeTruthy();
+    await pickInPicker('color_008');
+    expect(screen.getByTestId('color-picker-overlay')).toBeTruthy();
+
+    // 顺序 = 点选顺序（不是色卡库顺序）
+    expect(screen.getByTestId('color-row-0').getAttribute('data-color-id')).toBe('color_003');
+    expect(screen.getByTestId('color-row-1').getAttribute('data-color-id')).toBe('color_002');
+    expect(screen.getByTestId('color-row-2').getAttribute('data-color-id')).toBe('color_008');
+    // 第 1 个是主色
+    expect(screen.getByTestId('color-row-0').textContent).toContain('主色');
+  });
+
+  it('色卡上标出点选序号（1/2/3），已选色卡 aria-pressed=true', async () => {
+    renderEditor();
+    await openPicker();
+    await pickInPicker('color_003');
+    await pickInPicker('color_002');
+
+    expect(screen.getByTestId('color-card-order-color_003').textContent).toBe('1');
+    expect(screen.getByTestId('color-card-order-color_002').textContent).toBe('2');
+    expect(screen.getByTestId('color-card-color_003').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('color-card-color_002').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('color-card-color_008').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('底部提示条显示已选数量与主色规则，「完成」按钮关闭面板', async () => {
+    renderEditor();
+    await openPicker();
+    await pickInPicker('color_002');
+    await pickInPicker('color_003');
+
+    const footer = screen.getByTestId('color-picker-footer');
+    expect(footer.textContent).toContain('已选 2 / 5 个色块');
+    expect(footer.textContent).toContain('第 1 个为主色');
+
+    fireEvent.click(screen.getByTestId('color-picker-done'));
+    await waitFor(() => expect(screen.queryByTestId('color-picker-overlay')).toBeNull());
+  });
+
+  it('选中状态会实时回写到编辑页的色块列表与预览', async () => {
+    renderEditor();
+    await openPicker();
+    await pickInPicker('color_002');
+    await pickInPicker('color_003');
+
+    expect(rowCount()).toBe(2);
+    expect(screen.getByTestId('editor-preview').getAttribute('data-primary-color')).toBe(
+      'color_002',
+    );
+    expect(
+      screen
+        .getByTestId('editor-preview-rail')
+        .querySelectorAll('[data-testid^="editor-preview-swatch-"]'),
+    ).toHaveLength(1);
+  });
+});
+
+describe('v11 方案名称：默认置空 + 界面兜底', () => {
+  it('进入新建页时名称输入框是空的（不再预填「未命名方案+日期」）', () => {
+    renderEditor();
+    const input = screen.getByTestId('scheme-name-input') as HTMLInputElement;
+    expect(input.value).toBe('');
+    expect(input.value).not.toContain('未命名方案');
+  });
+
+  it('保存时名称仍为空 → 写入远端的 name 是空字符串', async () => {
+    const fetchMock = vi.fn();
+    fetchMock.mockResolvedValueOnce(okJson({}));
+    fetchMock.mockResolvedValueOnce(
+      okJson({ sha: 'sha_1', content: b64utf8('[]'), encoding: 'base64' }),
+    );
+    fetchMock.mockResolvedValueOnce(okJson({ content: { sha: 'sha_2' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditor();
+    await pick('color_002');
+    await pick('color_003');
+    fireEvent.click(screen.getByTestId('scheme-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('editor-toast').textContent).toContain('已保存'),
+    );
+
+    const putCall = fetchMock.mock.calls.find(
+      (c) => (c[1] as RequestInit | undefined)?.method === 'PUT',
+    );
+    const body = JSON.parse((putCall![1] as RequestInit).body as string) as { content: string };
+    const decoded = new TextDecoder('utf-8').decode(
+      Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0)),
+    );
+    const saved = JSON.parse(decoded);
+    expect(saved[0].name).toBe('');
+  });
+
+  it('填写了名称就按填写值保存', async () => {
+    const fetchMock = vi.fn();
+    fetchMock.mockResolvedValueOnce(okJson({}));
+    fetchMock.mockResolvedValueOnce(
+      okJson({ sha: 'sha_1', content: b64utf8('[]'), encoding: 'base64' }),
+    );
+    fetchMock.mockResolvedValueOnce(okJson({ content: { sha: 'sha_2' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditor();
+    const input = screen.getByTestId('scheme-name-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '秋冬大地色' } });
+    await pick('color_002');
+    await pick('color_003');
+    fireEvent.click(screen.getByTestId('scheme-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('editor-toast').textContent).toContain('已保存'),
+    );
+
+    const putCall = fetchMock.mock.calls.find(
+      (c) => (c[1] as RequestInit | undefined)?.method === 'PUT',
+    );
+    const body = JSON.parse((putCall![1] as RequestInit).body as string) as { content: string };
+    const decoded = new TextDecoder('utf-8').decode(
+      Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0)),
+    );
+    const saved = JSON.parse(decoded);
+    expect(saved[0].name).toBe('秋冬大地色');
   });
 });

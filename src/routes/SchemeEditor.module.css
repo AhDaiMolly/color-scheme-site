@@ -39,30 +39,21 @@
   border-color: #ff69b4;
 }
 
-/* 预览区：主色全屏铺底，辅色小方块在右侧 */
-.previewWrap {
-  background: #fff;
-  border: 1px solid #f2e4eb;
-  border-radius: 16px;
-  padding: 8px;
+/* 预览区（v11）：铺满页面宽度，无卡片边框 / 圆角 / 留白 */
+.previewBleed {
+  margin: 0 -14px 0;
+  height: 62vh;
+  min-height: 260px;
   cursor: pointer;
   position: relative;
-  height: 240px;
-}
-
-.previewWrap:active {
-  transform: scale(0.98);
-}
-
-.largePreview {
-  width: 92vw;
-  height: 78vh;
+  overflow: hidden;
+  background: #efefef;
 }
 
 .expandBtn {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: 12px;
+  bottom: 12px;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -176,6 +167,13 @@
   min-width: 0;
 }
 
+.colorNameText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .primaryBadge {
   font-style: normal;
   font-size: 9.5px;
@@ -184,12 +182,6 @@
   border-radius: 999px;
   padding: 1px 6px;
   font-weight: 700;
-}
-
-.colorNumber {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  color: #999;
 }
 
 .colorHex {
