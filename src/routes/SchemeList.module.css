@@ -6,7 +6,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   margin-bottom: 10px;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .title {
@@ -105,9 +112,17 @@
   border: none;
   background: #FF69B4;
   color: #fff;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 2px 8px rgba(255, 105, 180, 0.32);
+}
+
+.empty .createBtn {
   padding: 11px 20px;
   border-radius: 12px;
   font-size: 14px;
-  cursor: pointer;
-  font-family: inherit;
 }

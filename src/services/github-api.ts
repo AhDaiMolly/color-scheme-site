@@ -44,8 +44,16 @@ function decodeBase64(content: string): string {
 
 function encodeBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
+  return bytesToBase64(bytes);
+}
+
+/** 字节数组 → base64（二进制文件，如实例图 JPEG） */
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
   return btoa(binary);
 }
 
@@ -181,4 +189,108 @@ export async function saveSchemes(
     }
     throw err;
   }
+}
+
+// ===== 实例图文件（data/instances/<schemeId>/<序号>.jpg）=====
+
+/**
+ * 读取任意文件的元信息（sha + 大小）。
+ * 用于删除实例图前先取 sha（Contents API 的 DELETE 必须带 sha）。
+ */
+export async function fetchFileMeta(
+  token: string,
+  repo: string,
+  branch: string,
+  path: string,
+): Promise<{ sha: string; size: number }> {
+  const url = `${API_BASE}/repos/${repo}/contents/${encodeURIContentPath(path)}?ref=${encodeURIComponent(branch)}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: authHeaders(token),
+    cache: API_FETCH_CACHE,
+  });
+  if (!res.ok) throw await toGithubError(res);
+  const data = await res.json();
+  return { sha: String(data?.sha ?? ''), size: Number(data?.size ?? 0) };
+}
+
+/**
+ * 读取任意文件的原始字节。
+ * 私有仓的 raw URL 不能直接给 <img> 用（带不上 Authorization），
+ * 所以必须经 API 取回字节再转 object URL。
+ */
+export async function fetchFileBytes(
+  token: string,
+  repo: string,
+  branch: string,
+  path: string,
+): Promise<{ bytes: Uint8Array; sha: string }> {
+  const url = `${API_BASE}/repos/${repo}/contents/${encodeURIContentPath(path)}?ref=${encodeURIComponent(branch)}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github.raw',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+    cache: API_FETCH_CACHE,
+  });
+  if (!res.ok) throw await toGithubError(res);
+  const buf = await res.arrayBuffer();
+  return { bytes: new Uint8Array(buf), sha: res.headers.get('etag') ?? '' };
+}
+
+/** 写入任意文件（新建时 sha 传 null；覆盖时带当前 sha） */
+export async function putFile(
+  token: string,
+  repo: string,
+  branch: string,
+  path: string,
+  bytes: Uint8Array,
+  sha: string | null,
+  message: string,
+): Promise<{ sha: string }> {
+  const url = `${API_BASE}/repos/${repo}/contents/${encodeURIContentPath(path)}`;
+  const body: Record<string, unknown> = {
+    message,
+    content: bytesToBase64(bytes),
+    branch,
+  };
+  if (sha) body.sha = sha;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify(body),
+    cache: API_FETCH_CACHE,
+  });
+  if (!res.ok) throw await toGithubError(res);
+  const data = await res.json();
+  return { sha: String(data?.content?.sha ?? '') };
+}
+
+/** 删除任意文件（Contents API 的 DELETE 必须带文件 sha） */
+export async function deleteFile(
+  token: string,
+  repo: string,
+  branch: string,
+  path: string,
+  sha: string,
+  message: string,
+): Promise<void> {
+  const url = `${API_BASE}/repos/${repo}/contents/${encodeURIContentPath(path)}`;
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+    body: JSON.stringify({ message, sha, branch }),
+    cache: API_FETCH_CACHE,
+  });
+  if (!res.ok) throw await toGithubError(res);
+}
+
+/** 路径分段编码（保留 /，其余转义） */
+function encodeURIContentPath(path: string): string {
+  return path
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
 }

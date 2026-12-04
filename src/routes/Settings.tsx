@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useApp } from '../hooks/useApp';
 import { verifyToken, GithubError } from '../services/github-api';
 import { pullSchemes, pushSchemes } from '../services/sync';
@@ -10,7 +10,6 @@ import {
 } from '../services/storage';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { APP_VERSION, APP_VERSION_LABEL } from '../version';
-import { getRenderEngine, subscribeRenderEngine, type RenderEngine } from '../components/PoloSweaterSVG';
 import styles from './Settings.module.css';
 
 type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
@@ -26,17 +25,6 @@ export function Settings() {
   const [showToken, setShowToken] = useState(false);
   const [busy, setBusy] = useState<'idle' | 'test' | 'save' | 'sync'>('idle');
   const [msg, setMsg] = useState<Msg>(null);
-
-  /** 渲染引擎状态（Canvas 2D 自检结果；降级时这里会显示原因） */
-  const initialEngine = getRenderEngine();
-  const [engine, setEngine] = useState<RenderEngine>(initialEngine.engine);
-  const [engineReason, setEngineReason] = useState<string | undefined>(initialEngine.reason);
-  useEffect(() => {
-    return subscribeRenderEngine((d) => {
-      setEngine(d.engine);
-      setEngineReason(d.reason);
-    });
-  }, []);
 
   /** 保存配置（令牌只落 localStorage） */
   const handleSave = () => {
@@ -252,17 +240,6 @@ export function Settings() {
         )}
 
         <div className={styles.statusRow}>
-          <span className={styles.statusLabel}>渲染引擎</span>
-          <span className={styles.statusValue} data-testid="render-engine">
-            {engine === 'canvas'
-              ? 'canvas（Canvas 2D 合成，正常）'
-              : engine === 'flat'
-                ? `降级（纯色填充${engineReason ? `：${engineReason}` : ''}）`
-                : 'canvas（初始化中）'}
-          </span>
-        </div>
-
-        <div className={styles.statusRow}>
           <span className={styles.statusLabel}>当前版本</span>
           <span className={styles.statusValue} data-testid="app-version">
             {APP_VERSION}（{APP_VERSION_LABEL}）
@@ -292,18 +269,22 @@ export function Settings() {
           <li>用 iOS Safari 打开本应用地址</li>
           <li>点击底部「分享」按钮</li>
           <li>选择「添加到主屏幕」</li>
-          <li>确认名称为「配色方案」，点击「添加」</li>
+          <li>确认名称为「色彩」，点击「添加」</li>
         </ol>
         <p className={styles.hint}>
           当前运行模式：{standalone ? 'standalone（已添加到主屏幕）' : '浏览器标签页'}。
           iOS 不支持 beforeinstallprompt，需按上面步骤手动添加。
+        </p>
+        <p className={styles.hint} data-testid="ios-icon-note">
+          应用已改名为「色彩」并换了新图标。iOS 不会自动刷新主屏幕上的旧图标，
+          需要先长按删除旧图标，再重新「添加到主屏幕」才会显示新名称与新图标。
         </p>
       </section>
 
       <section className={styles.card}>
         <h2 className={styles.cardTitle}>关于</h2>
         <ul className={styles.aboutList}>
-          <li>配色方案 v1.0.0 · 个人缝纫配色辅助工具</li>
+          <li>色彩 {APP_VERSION_LABEL} · 个人缝纫配色辅助工具</li>
           <li>数据存放于你自己的 GitHub 私有仓，无服务器、无账号体系</li>
           <li>静态托管于 GitHub Pages，全程零成本</li>
         </ul>

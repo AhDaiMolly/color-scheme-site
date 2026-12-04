@@ -7,6 +7,7 @@ import {
   schemesFileExists,
 } from './github-api';
 import { cacheSchemes, loadCachedSchemes, type GithubConfig } from './storage';
+import { normalizeSchemes } from '../utils/scheme';
 
 export type PullSource = 'remote' | 'cache' | 'empty';
 
@@ -21,6 +22,9 @@ export interface PullResult {
  * - 有网且配置完整 → GET 远端（404 时初始化空数组并 PUT 一次）
  * - 网络异常 / 未配置 → 降级读 localStorage 缓存
  * - 无缓存 → 空状态
+ *
+ * 远端内容统一经过 normalizeSchemes：只有当前模型（v2 colors）一种结构，
+ * 客户端永远只见一种结构。
  */
 export async function pullSchemes(config: GithubConfig): Promise<PullResult> {
   if (!config.token || !config.repo) {
@@ -44,9 +48,10 @@ export async function pullSchemes(config: GithubConfig): Promise<PullResult> {
       cacheSchemes([], sha);
       return { schemes: [], sha, source: 'remote' };
     }
-    const { schemes, sha } = await fetchSchemes(config.token, config.repo, config.branch);
-    cacheSchemes(schemes, sha);
-    return { schemes, sha, source: 'remote' };
+    const raw = await fetchSchemes(config.token, config.repo, config.branch);
+    const schemes = normalizeSchemes(raw.schemes);
+    cacheSchemes(schemes, raw.sha);
+    return { schemes, sha: raw.sha, source: 'remote' };
   } catch (err) {
     if (err instanceof GithubError && err.status === 404) {
       const cached = loadCachedSchemes();

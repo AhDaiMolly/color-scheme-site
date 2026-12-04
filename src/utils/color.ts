@@ -1,4 +1,4 @@
-import type { ColorItem, HueGroup, LightnessGroup, Assignments, StyleBlock } from '../types';
+import type { ColorItem, HueGroup, LightnessGroup } from '../types';
 
 /** 规范化 HEX：去 #、转大写。输入 "#FFB" / "ffb" / "FFB6C1" 均可用 */
 export function normalizeHex(input: string): string {
@@ -76,29 +76,20 @@ export function deriveLightnessGroup(hex: string): LightnessGroup {
   return 'dark';
 }
 
-/** 可选色块未指派时的默认跟随关系（架构方案 §5.2） */
-export const OPTIONAL_BLOCK_FALLBACK: Record<string, string> = {
-  hem_rib: 'body',
-  cuff_rib: 'sleeve',
-};
-
 /**
- * 解析色块最终颜色：
- * 1. 已指派 → colorMap 取 hex
- * 2. 未指派 + 非必填 → 跟随关联必填色块
- * 3. 未指派 + 必填 → null（调用方渲染「必选」占位）
+ * 在给定底色上应当使用深色还是浅色文字。
+ * 按 WCAG 相对亮度判断：底色亮 → 深字；底色暗 → 浅字。
  */
-export function resolveBlockColorId(
-  block: StyleBlock,
-  assignments: Assignments,
-): string | null {
-  const direct = assignments[block.blockId];
-  if (direct) return direct;
-  if (!block.required) {
-    const fallbackKey = OPTIONAL_BLOCK_FALLBACK[block.blockId];
-    if (fallbackKey && assignments[fallbackKey]) return assignments[fallbackKey];
-  }
-  return null;
+export function readableTextOn(hex: string): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return '#2E2E2E';
+  const toLin = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance =
+    0.2126 * toLin(rgb.r) + 0.7152 * toLin(rgb.g) + 0.0722 * toLin(rgb.b);
+  return luminance > 0.45 ? '#2E2E2E' : '#FFFFFF';
 }
 
 /** 构造 colorId → '#HEX' 映射 */
@@ -106,6 +97,23 @@ export function buildColorMap(colors: ColorItem[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const c of colors) map.set(c.id, `#${normalizeHex(c.hex)}`);
   return map;
+}
+
+/**
+ * 按 id 顺序解析出颜色条目。
+ * 找不到的 id 会被跳过（色彩库版本变化时不至于整页崩掉）。
+ */
+export function resolveColorItems(
+  colors: ColorItem[],
+  ids: string[],
+): ColorItem[] {
+  const byId = new Map(colors.map((c) => [c.id, c]));
+  const out: ColorItem[] = [];
+  for (const id of ids) {
+    const item = byId.get(id);
+    if (item) out.push(item);
+  }
+  return out;
 }
 
 /** 模糊搜索：名称或 HEX 片段。HEX 统一大写去#；名称做包含匹配（中文子串） */

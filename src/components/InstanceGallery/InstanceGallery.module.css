@@ -1,0 +1,72 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.item {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f4f5f7;
+  border: 1px solid #f0e0e8;
+}
+
+.thumbBtn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+
+.deleteBtn {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed #e6d3dc;
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: #9a9a9a;
+  text-align: center;
+}
+
+.fullImage {
+  max-width: 92vw;
+  max-height: 82vh;
+  display: block;
+  border-radius: 10px;
+}

@@ -200,6 +200,11 @@
   font-size: 11.5px;
 }
 
+.largePreview {
+  width: 92vw;
+  height: 80vh;
+}
+
 .empty {
   text-align: center;
   padding: 48px 20px;

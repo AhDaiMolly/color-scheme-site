@@ -2,7 +2,6 @@ import { HashRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './hooks/useApp';
 import BottomNav from './components/BottomNav';
 import ColorLibrary from './routes/ColorLibrary';
-import StyleLibrary from './routes/StyleLibrary';
 import SchemeList from './routes/SchemeList';
 import SchemeEditor from './routes/SchemeEditor';
 import SchemeCompare from './routes/SchemeCompare';
@@ -21,9 +20,10 @@ export function App() {
           <main className="app-main">
             <Routes>
               <Route path="/" element={<ColorLibrary />} />
-              <Route path="/styles" element={<StyleLibrary />} />
               <Route path="/schemes" element={<SchemeList />} />
-              <Route path="/editor/:schemeId/:styleId" element={<SchemeEditor />} />
+              <Route path="/editor/:schemeId" element={<SchemeEditor />} />
+              {/* 兼容旧版带样式 id 的链接 */}
+              <Route path="/editor/:schemeId/:legacyStyleId" element={<SchemeEditor />} />
               <Route path="/compare/:leftId/:rightId" element={<SchemeCompare />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<ColorLibrary />} />

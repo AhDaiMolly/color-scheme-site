@@ -6,11 +6,12 @@ import {
   deriveHueGroup,
   deriveLightnessGroup,
   filterColors,
-  resolveBlockColorId,
+  resolveColorItems,
+  readableTextOn,
   buildColorMap,
 } from '../utils/color';
 import colorsRaw from '../data/colors.json';
-import type { ColorItem, StyleBlock } from '../types';
+import type { ColorItem } from '../types';
 
 const colors = colorsRaw as ColorItem[];
 
@@ -150,39 +151,20 @@ describe('筛选与搜索（AC-C4 / AC-C5 / AC-C6 / AC-C7）', () => {
   });
 });
 
-describe('色块颜色解析（架构方案 §5.2）', () => {
-  const blocks: StyleBlock[] = [
-    { blockId: 'collar', blockName: 'polo领子', required: true, svgPathId: 'polo-collar' },
-    { blockId: 'body', blockName: '衣身', required: true, svgPathId: 'polo-body' },
-    { blockId: 'sleeve', blockName: '袖子', required: true, svgPathId: 'polo-sleeve-left' },
-    { blockId: 'hem_rib', blockName: '下摆罗纹', required: false, svgPathId: 'polo-hem-rib' },
-    { blockId: 'cuff_rib', blockName: '袖口罗纹', required: false, svgPathId: 'polo-cuff-rib-left' },
-  ];
-
-  it('必填色块未指派时返回 null（触发「必选」占位）', () => {
-    expect(resolveBlockColorId(blocks[0], {})).toBeNull();
-    expect(resolveBlockColorId(blocks[1], {})).toBeNull();
+describe('色块解析与新式预览取文（v2 模型）', () => {
+  it('resolveColorItems 按 id 顺序解析，找不到的 id 跳过', () => {
+    const items = resolveColorItems(colors, ['color_003', 'color_999', 'color_001']);
+    expect(items.map((c) => c.id)).toEqual(['color_003', 'color_001']);
   });
 
-  it('已指派时返回对应 colorId', () => {
-    const assignments = { collar: 'color_001', body: 'color_002', sleeve: 'color_002' };
-    expect(resolveBlockColorId(blocks[0], assignments)).toBe('color_001');
-    expect(resolveBlockColorId(blocks[2], assignments)).toBe('color_002');
+  it('resolveColorItems 保持传入顺序（顺序即色块顺序）', () => {
+    const ids = ['color_010', 'color_002', 'color_008'];
+    expect(resolveColorItems(colors, ids).map((c) => c.id)).toEqual(ids);
   });
 
-  it('可选色块未指派时跟随衣身（hem_rib←body）', () => {
-    const assignments = { collar: 'color_001', body: 'color_015', sleeve: 'color_002' };
-    expect(resolveBlockColorId(blocks[3], assignments)).toBe('color_015');
-  });
-
-  it('可选色块未指派时跟随袖子（cuff_rib←sleeve）', () => {
-    const assignments = { collar: 'color_001', body: 'color_015', sleeve: 'color_002' };
-    expect(resolveBlockColorId(blocks[4], assignments)).toBe('color_002');
-  });
-
-  it('可选色块显式指派时用显式值', () => {
-    const assignments = { collar: 'color_001', body: 'color_015', sleeve: 'color_002', hem_rib: 'color_008' };
-    expect(resolveBlockColorId(blocks[3], assignments)).toBe('color_008');
+  it('深色底用浅色字、浅色底用深色字（主色标注可读性）', () => {
+    expect(readableTextOn('000000')).toBe('#FFFFFF');
+    expect(readableTextOn('FFFFFF')).toBe('#2E2E2E');
   });
 
   it('colorMap 输出 # 前缀 hex', () => {

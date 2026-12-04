@@ -5,6 +5,7 @@ export interface SchemeCardProps {
   name: string;
   updatedAt: string;
   thumbnail?: React.ReactNode;
+  badge?: string;
   selected?: boolean;
   onOpen?: () => void;
   onEdit?: () => void;
@@ -19,6 +20,7 @@ export function SchemeCard({
   name,
   updatedAt,
   thumbnail,
+  badge,
   selected = false,
   onOpen,
   onEdit,
@@ -66,6 +68,11 @@ export function SchemeCard({
           {name}
         </div>
         <div className={styles.time}>更新于 {formatFriendlyTime(updatedAt)}</div>
+        {badge && (
+          <div className={styles.badge} data-testid="scheme-badge">
+            {badge}
+          </div>
+        )}
 
         <div className={styles.actions} onClick={(e) => e.stopPropagation()}>
           {onEdit && (

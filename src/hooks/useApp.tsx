@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useReducer, type ReactNode } from 'react';
-import type { ColorItem, ColorScheme, StyleDefinition, SyncStatus } from '../types';
-import { useColors, useStyles } from './useColors';
+import type { ColorItem, ColorScheme, SyncStatus } from '../types';
+import { useColors } from './useColors';
 
 /** reducer 内部状态（不含派发给组件的方法） */
 interface AppReducerState {
@@ -11,7 +11,6 @@ interface AppReducerState {
 
 export interface AppContextValue extends AppReducerState {
   colors: ColorItem[];
-  styles: StyleDefinition[];
   setSchemes: (schemes: ColorScheme[]) => void;
   upsertScheme: (scheme: ColorScheme) => void;
   removeScheme: (schemeId: string) => void;
@@ -52,7 +51,6 @@ function reducer(state: AppReducerState, action: Action): AppReducerState {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const colors = useColors();
-  const styles = useStyles();
 
   const [state, dispatch] = useReducer(reducer, {
     schemes: [],
@@ -63,7 +61,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       colors,
-      styles,
       schemes: state.schemes,
       syncStatus: state.syncStatus,
       remoteSha: state.remoteSha,
@@ -73,7 +70,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSyncStatus: (status) => dispatch({ type: 'set_sync_status', status }),
       setRemoteSha: (sha) => dispatch({ type: 'set_remote_sha', sha }),
     }),
-    [colors, styles, state.schemes, state.syncStatus, state.remoteSha],
+    [colors, state.schemes, state.syncStatus, state.remoteSha],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -2,23 +2,28 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { ColorScheme } from '../types';
 import { useApp } from '../hooks/useApp';
-import { buildColorMap } from '../utils/color';
-import PoloSweaterSVG from '../components/PoloSweaterSVG';
+import { resolveColorItems } from '../utils/color';
+import { colorNumber } from '../utils/scheme';
+import SchemePreview from '../components/SchemePreview';
 import ImageViewer from '../components/ImageViewer';
 import styles from './SchemeCompare.module.css';
 
 export function SchemeCompare() {
   const { leftId, rightId } = useParams();
   const navigate = useNavigate();
-  const { colors, styles: styleDefs, schemes } = useApp();
-
-  const colorMap = useMemo(() => buildColorMap(colors), [colors]);
+  const { colors, schemes } = useApp();
 
   const left = schemes.find((s) => s.schemeId === leftId);
   const right = schemes.find((s) => s.schemeId === rightId);
 
-  const leftStyle = left ? styleDefs.find((s) => s.styleId === left.styleId) : undefined;
-  const rightStyle = right ? styleDefs.find((s) => s.styleId === right.styleId) : undefined;
+  const leftColors = useMemo(
+    () => (left ? resolveColorItems(colors, left.colors) : []),
+    [left, colors],
+  );
+  const rightColors = useMemo(
+    () => (right ? resolveColorItems(colors, right.colors) : []),
+    [right, colors],
+  );
 
   /** 横屏沉浸对比模式 */
   const [landscape, setLandscape] = useState(false);
@@ -48,22 +53,31 @@ export function SchemeCompare() {
     return () => document.body.classList.remove('immersive-mode');
   }, [immersive]);
 
-  /** 列出两个方案在每个色块上的色差，便于文字对比 */
+  /** 按色位逐个对比两个方案的配色（色位 1 = 主色） */
   const diffRows = useMemo(() => {
-    if (!leftStyle || !left || !right) return [];
-    const seen = new Set<string>();
-    const rows: { name: string; left: string; right: string; same: boolean }[] = [];
-    for (const b of leftStyle.blocks) {
-      if (seen.has(b.blockId)) continue;
-      seen.add(b.blockId);
-      const lc = left.assignments[b.blockId];
-      const rc = right.assignments[b.blockId];
-      const lh = lc ? colors.find((c) => c.id === lc)?.hex ?? '—' : '—';
-      const rh = rc ? colors.find((c) => c.id === rc)?.hex ?? '—' : '—';
-      rows.push({ name: b.blockName, left: lh, right: rh, same: lh === rh });
+    const max = Math.max(leftColors.length, rightColors.length);
+    const rows: {
+      index: number;
+      role: string;
+      left: string;
+      right: string;
+      same: boolean;
+    }[] = [];
+    for (let i = 0; i < max; i += 1) {
+      const l = leftColors[i];
+      const r = rightColors[i];
+      const lh = l ? `#${l.hex}` : '—';
+      const rh = r ? `#${r.hex}` : '—';
+      rows.push({
+        index: i,
+        role: i === 0 ? '主色' : `辅色 ${i}`,
+        left: l ? `${colorNumber(l.id)} · ${l.name} ${lh}` : '—',
+        right: r ? `${colorNumber(r.id)} · ${r.name} ${rh}` : '—',
+        same: Boolean(l && r && l.hex === r.hex),
+      });
     }
     return rows;
-  }, [leftStyle, left, right, colors]);
+  }, [leftColors, rightColors]);
 
   if (!left || !right) {
     return (
@@ -76,52 +90,42 @@ export function SchemeCompare() {
     );
   }
 
-  /** 渲染一个方案的大图（可点击放大） */
-  const renderSide = (scheme: ColorScheme, idx: number) => {
-    const styleDef = idx === 0 ? leftStyle : rightStyle;
-    return (
+  /** 渲染一个方案的预览（可点击放大） */
+  const renderSide = (scheme: ColorScheme, items: typeof leftColors, idx: number) => (
+    <div
+      key={scheme.schemeId}
+      className={styles.side}
+      data-testid={`compare-side-${idx}`}
+      data-landscape={immersive ? 'true' : undefined}
+    >
+      {!immersive && (
+        <div className={styles.sideName} title={scheme.name}>
+          {scheme.name}
+        </div>
+      )}
       <div
-        key={scheme.schemeId}
-        className={styles.side}
-        data-testid={`compare-side-${idx}`}
+        className={styles.sideThumb}
+        onClick={() => setViewerIdx(idx)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter') setViewerIdx(idx); }}
+        title="点击看大图"
+        data-testid="compare-side-thumb"
         data-landscape={immersive ? 'true' : undefined}
       >
-        {!immersive && (
-          <div className={styles.sideName} title={scheme.name}>
-            {scheme.name}
-          </div>
-        )}
-        <div
-          className={styles.sideThumb}
-          onClick={() => setViewerIdx(idx)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter') setViewerIdx(idx); }}
-          title="点击看大图"
-          data-testid="compare-side-thumb"
-          data-landscape={immersive ? 'true' : undefined}
-        >
-          {styleDef && (
-            <PoloSweaterSVG
-              style={styleDef}
-              assignments={scheme.assignments}
-              colorMap={colorMap}
-              showBadges={false}
-            />
-          )}
-        </div>
-        {!immersive && (
-          <button
-            type="button"
-            className={styles.editBtn}
-            onClick={() => navigate(`/editor/${scheme.schemeId}/${scheme.styleId}`)}
-          >
-            编辑此方案
-          </button>
-        )}
+        <SchemePreview colors={items} showLabels={false} testId={`compare-preview-${idx}`} />
       </div>
-    );
-  };
+      {!immersive && (
+        <button
+          type="button"
+          className={styles.editBtn}
+          onClick={() => navigate(`/editor/${scheme.schemeId}`)}
+        >
+          编辑此方案
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -164,20 +168,20 @@ export function SchemeCompare() {
       )}
 
       <div className={`${styles.compareGrid} ${immersive ? styles.compareGridImmersive : ''}`}>
-        {renderSide(left, 0)}
-        {renderSide(right, 1)}
+        {renderSide(left, leftColors, 0)}
+        {renderSide(right, rightColors, 1)}
       </div>
 
       {!immersive && (
         <div className={styles.table}>
           <div className={styles.tableHead}>
-            <span className={styles.th}>色块</span>
+            <span className={styles.th}>色位</span>
             <span className={styles.th}>{left.name}</span>
             <span className={styles.th}>{right.name}</span>
           </div>
           {diffRows.map((r) => (
-            <div key={r.name} className={styles.tr}>
-              <span className={styles.td}>{r.name}</span>
+            <div key={r.index} className={styles.tr} data-testid={`compare-row-${r.index}`}>
+              <span className={styles.td}>{r.role}</span>
               <span className={`${styles.td} ${styles.mono}`}>{r.left}</span>
               <span className={`${styles.td} ${styles.mono}`}>{r.right}</span>
             </div>
@@ -187,19 +191,14 @@ export function SchemeCompare() {
 
       {/* 大图浏览 */}
       <ImageViewer open={viewerIdx !== null} onClose={() => setViewerIdx(null)}>
-        {viewerIdx !== null && (() => {
-          const scheme = viewerIdx === 0 ? left : right;
-          const sDef = viewerIdx === 0 ? leftStyle : rightStyle;
-          return sDef && (
-            <PoloSweaterSVG
-              style={sDef}
-              assignments={scheme.assignments}
-              colorMap={colorMap}
-              showBadges={false}
-              testId="polo-sweater-svg-large"
+        {viewerIdx !== null && (
+          <div className={styles.largePreview}>
+            <SchemePreview
+              colors={viewerIdx === 0 ? leftColors : rightColors}
+              testId="compare-preview-large"
             />
-          );
-        })()}
+          </div>
+        )}
       </ImageViewer>
     </div>
   );

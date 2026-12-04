@@ -1,53 +1,60 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { Assignments, ColorItem, ColorScheme } from '../types';
+import type { ColorItem, ColorScheme, SchemeInstance } from '../types';
+import { MAX_SCHEME_COLORS, MIN_SCHEME_COLORS, SCHEMA_VERSION } from '../types';
 import { useApp } from '../hooks/useApp';
-import { buildColorMap, resolveBlockColorId } from '../utils/color';
+import { resolveColorItems } from '../utils/color';
+import { colorNumber } from '../utils/scheme';
 import { generateDefaultSchemeName, generateSchemeId, nowIso } from '../utils/id';
 import { GithubError } from '../services/github-api';
 import { mergeSchemes, pullSchemes, pushSchemes } from '../services/sync';
+import { exportSchemesToFile, loadConfig } from '../services/storage';
 import {
-  exportSchemesToFile,
-  loadConfig,
-} from '../services/storage';
+  compressImage,
+  deleteInstance,
+  instancePath,
+  uploadInstance,
+} from '../services/instances';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import PoloSweaterSVG from '../components/PoloSweaterSVG';
+import SchemePreview from '../components/SchemePreview';
 import ColorPicker from '../components/ColorPicker';
 import ImageViewer from '../components/ImageViewer';
+import InstanceGallery from '../components/InstanceGallery';
 import styles from './SchemeEditor.module.css';
 
 type Toast = { kind: 'ok' | 'error' | 'info'; text: string } | null;
 
 export function SchemeEditor() {
-  const { schemeId, styleId } = useParams();
+  const { schemeId } = useParams();
   const navigate = useNavigate();
-  const { colors, styles: styleDefs, schemes, setSchemes, upsertScheme, setSyncStatus, remoteSha, setRemoteSha } =
+  const { colors, schemes, setSchemes, upsertScheme, setSyncStatus, remoteSha, setRemoteSha } =
     useApp();
   const online = useOnlineStatus();
 
   const isNew = schemeId === 'new';
-  const targetStyleId = styleId ?? 'polo_sweater';
-  const styleDef = styleDefs.find((s) => s.styleId === targetStyleId) ?? styleDefs[0];
 
   const existing = useMemo(
     () => (isNew ? undefined : schemes.find((s) => s.schemeId === schemeId)),
     [isNew, schemeId, schemes],
   );
 
+  /** 新方案在进入编辑器时就固定 id，实例图路径（data/instances/<id>/…）依赖它 */
+  const generatedIdRef = useRef<string>(generateSchemeId());
+  const targetId = existing?.schemeId ?? generatedIdRef.current;
+
   const [name, setName] = useState<string>(() => existing?.name ?? generateDefaultSchemeName());
-  const [assignments, setAssignments] = useState<Assignments>(
-    () => existing?.assignments ?? {},
-  );
+  const [selected, setSelected] = useState<string[]>(() => existing?.colors ?? []);
+  const [instances, setInstances] = useState<SchemeInstance[]>(() => existing?.instances ?? []);
   const [notes, setNotes] = useState<string>(existing?.notes ?? '');
-  const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [conflict, setConflict] = useState<{ local: ColorScheme[]; remote: ColorScheme[] } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
+  const [hydrated, setHydrated] = useState<boolean>(isNew);
   const toastTimer = useRef<number | undefined>(undefined);
-
-  const colorMap = useMemo(() => buildColorMap(colors), [colors]);
 
   const showToast = useCallback((t: Toast) => {
     setToast(t);
@@ -61,44 +68,51 @@ export function SchemeEditor() {
     };
   }, []);
 
-  /** 进入编辑已有方案时同步一次（首次从列表跳转时 schemes 可能尚未填充） */
+  /** 已有方案：等 schemes 到位后把表单灌上（刷新页面直进编辑器时 schemes 可能还没填充） */
   useEffect(() => {
-    if (isNew || existing) return;
-    if (schemes.length === 0) return;
-    // schemes 到达后如果仍找不到，说明方案不存在 → 返回列表
-    if (!schemes.find((s) => s.schemeId === schemeId)) {
-      navigate('/schemes', { replace: true });
+    if (isNew || hydrated) return;
+    if (!existing) {
+      if (schemes.length > 0) navigate('/schemes', { replace: true });
+      return;
     }
-  }, [isNew, existing, schemes, schemeId, navigate]);
+    setName(existing.name);
+    setSelected(existing.colors);
+    setInstances(existing.instances);
+    setNotes(existing.notes);
+    setHydrated(true);
+  }, [isNew, hydrated, existing, schemes.length, navigate]);
 
-  /** 逻辑色块列表（去重，保留插入顺序） */
-  const logicalBlocks = useMemo(() => {
-    const seen = new Set<string>();
-    const list: { blockId: string; blockName: string; required: boolean }[] = [];
-    for (const b of styleDef?.blocks ?? []) {
-      if (seen.has(b.blockId)) continue;
-      seen.add(b.blockId);
-      list.push({ blockId: b.blockId, blockName: b.blockName, required: b.required });
-    }
-    return list;
-  }, [styleDef]);
-
-  if (!styleDef) {
-    return <div className={styles.page}>样式数据缺失</div>;
-  }
-
-  const missingRequired = logicalBlocks.filter(
-    (b) => b.required && !assignments[b.blockId],
+  const selectedItems = useMemo(
+    () => resolveColorItems(colors, selected),
+    [colors, selected],
   );
 
   const pickColor = (color: ColorItem) => {
-    if (!activeBlockId) return;
-    setAssignments((prev) => ({ ...prev, [activeBlockId]: color.id }));
     setPickerOpen(false);
+    const idx = selected.indexOf(color.id);
+    if (idx >= 0) {
+      showToast({ kind: 'info', text: `色卡 ${colorNumber(color.id)} 已在第 ${idx + 1} 位` });
+      return;
+    }
+    if (selected.length >= MAX_SCHEME_COLORS) {
+      showToast({ kind: 'error', text: `一个方案最多 ${MAX_SCHEME_COLORS} 个色块` });
+      return;
+    }
+    setSelected([...selected, color.id]);
   };
 
-  const clearColor = (blockId: string) => {
-    setAssignments((prev) => ({ ...prev, [blockId]: null }));
+  /** 上移 / 下移：调整色块顺序，第一个永远是主色 */
+  const moveColor = (index: number, delta: -1 | 1) => {
+    const next = [...selected];
+    const to = index + delta;
+    if (to < 0 || to >= next.length) return;
+    [next[index], next[to]] = [next[to], next[index]];
+    setSelected(next);
+  };
+
+  /** 移除色块：移除后下一个色块自动成为主色 */
+  const removeColor = (index: number) => {
+    setSelected(selected.filter((_, i) => i !== index));
   };
 
   /** 组装最终方案对象 */
@@ -106,24 +120,24 @@ export function SchemeEditor() {
     const now = nowIso();
     const base = existing;
     return {
-      // 编辑已有方案时沿用 URL 里的 schemeId：即使刷新页面导致本地列表为空，
-      // 也不会因「找不到旧记录」而新建出重复方案。
-      schemeId: base?.schemeId ?? (isNew ? generateSchemeId() : (schemeId ?? generateSchemeId())),
+      schemeId: base?.schemeId ?? targetId,
       name: name.trim() || generateDefaultSchemeName(),
-      styleId: styleDef.styleId,
-      assignments: { ...assignments },
+      colors: selected,
+      instances,
+      notes,
       createdAt: base?.createdAt ?? now,
       updatedAt: now,
-      notes,
+      schemaVersion: SCHEMA_VERSION,
     };
   };
 
   /** 保存：先写内存（保留编辑态），再推送远端 */
   const handleSave = async () => {
-    if (missingRequired.length > 0) {
+    const count = selected.length;
+    if (count < MIN_SCHEME_COLORS || count > MAX_SCHEME_COLORS) {
       showToast({
         kind: 'error',
-        text: `请先为所有必选色块选择颜色（${missingRequired.map((b) => b.blockName).join('、')}）`,
+        text: `请选择 ${MIN_SCHEME_COLORS}~${MAX_SCHEME_COLORS} 个色块（当前 ${count} 个）`,
       });
       return;
     }
@@ -144,7 +158,6 @@ export function SchemeEditor() {
 
     setSaving(true);
     setSyncStatus({ phase: 'loading' });
-    // 冲突分支要用到提交内容，故提到 try 外声明
     let nextSchemes: ColorScheme[] = schemes;
     try {
       // 合并基线：本次会话还没有远端状态时（例如刷新页面后直接进编辑器），
@@ -159,7 +172,6 @@ export function SchemeEditor() {
         setSchemes(fresh.schemes);
         setRemoteSha(fresh.sha);
       }
-      // 远端已有同 id 方案 → 按「编辑该方案」合并；否则作为新方案插到最前
       nextSchemes = baseSchemes.some((s) => s.schemeId === scheme.schemeId)
         ? baseSchemes.map((s) => (s.schemeId === scheme.schemeId ? scheme : s))
         : [scheme, ...baseSchemes];
@@ -221,7 +233,59 @@ export function SchemeEditor() {
     }
   };
 
-  const currentBlock = logicalBlocks.find((b) => b.blockId === activeBlockId) ?? null;
+  /** 上传实例图：先压缩 → 先传图片文件 → 再把路径写进方案记录 */
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const cfg = loadConfig();
+    if (!cfg.token || !cfg.repo) {
+      showToast({ kind: 'error', text: '请先到设置页配置 GitHub 数据仓再上传实例图' });
+      return;
+    }
+    setUploading(true);
+    try {
+      const added: SchemeInstance[] = [];
+      const urls: Record<string, string> = {};
+      let index =
+        instances.reduce((max, inst) => {
+          const m = /(\d+)\.jpg$/.exec(inst.path);
+          return Math.max(max, m ? Number(m[1]) : 0);
+        }, 0) + 1;
+
+      for (const file of Array.from(files)) {
+        const compressed = await compressImage(file);
+        const path = instancePath(targetId, index);
+        await uploadInstance(cfg.token, cfg.repo, cfg.branch, path, compressed.blob);
+        added.push({ path, uploadedAt: nowIso(), name: file.name });
+        urls[path] = URL.createObjectURL(compressed.blob);
+        index += 1;
+      }
+
+      setInstances((prev) => [...prev, ...added]);
+      setLocalUrls((prev) => ({ ...prev, ...urls }));
+      showToast({ kind: 'ok', text: `已上传 ${added.length} 张实例图，保存方案后写入数据仓` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '上传失败';
+      showToast({ kind: 'error', text: `实例图上传失败：${msg}` });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  /** 删除实例图：同步删掉数据仓里的文件 */
+  const handleDeleteInstance = async (inst: SchemeInstance) => {
+    const cfg = loadConfig();
+    if (cfg.token && cfg.repo) {
+      try {
+        await deleteInstance(cfg.token, cfg.repo, cfg.branch, inst.path);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '删除失败';
+        showToast({ kind: 'error', text: `实例图删除失败：${msg}` });
+        return;
+      }
+    }
+    setInstances((prev) => prev.filter((i) => i.path !== inst.path));
+    showToast({ kind: 'info', text: '实例图已删除，请保存方案同步记录' });
+  };
 
   return (
     <div className={styles.page} data-testid="scheme-editor-page">
@@ -246,28 +310,14 @@ export function SchemeEditor() {
 
       <div
         className={styles.previewWrap}
-        onClick={(e) => {
-          // 点在色块热区上 = 选色，不触发大图；点空白处 = 看大图
-          const target = e.target as HTMLElement | null;
-          if (target?.closest?.('[data-testid^="hit-polo-"]')) return;
-          setPreviewOpen(true);
-        }}
+        onClick={() => setPreviewOpen(true)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => { if (e.key === 'Enter') setPreviewOpen(true); }}
         title="点击看大图"
+        data-testid="editor-preview-wrap"
       >
-        <PoloSweaterSVG
-          style={styleDef}
-          assignments={assignments}
-          colorMap={colorMap}
-          selectedBlockId={activeBlockId}
-          onBlockClick={(blockId) => {
-            setActiveBlockId(blockId);
-            setPickerOpen(true);
-          }}
-          interactive
-        />
+        <SchemePreview colors={selectedItems} testId="editor-preview" />
         <button
           type="button"
           className={styles.expandBtn}
@@ -283,60 +333,118 @@ export function SchemeEditor() {
         </button>
       </div>
 
-      <p className={styles.hint}>点击图中的色块即可选择颜色</p>
+      <p className={styles.hint}>
+        主色全屏铺底，辅色以小方块排在右侧；第 1 个色块即主色
+      </p>
 
-      <div className={styles.blockList}>
-        {logicalBlocks.map((b) => {
-          const colorId = assignments[b.blockId];
-          const color = colorId ? colors.find((c) => c.id === colorId) : null;
-          const effectiveId = resolveBlockColorId(
-            { ...b, svgPathId: '' },
-            assignments,
-          );
-          const effectiveColor = effectiveId ? colors.find((c) => c.id === effectiveId) : null;
-          const isActive = activeBlockId === b.blockId;
-          return (
-            <div
-              key={b.blockId}
-              className={`${styles.blockRow} ${isActive ? styles.activeRow : ''}`}
-              data-testid={`block-row-${b.blockId}`}
-            >
-              <button
-                type="button"
-                className={styles.blockBtn}
-                onClick={() => {
-                  setActiveBlockId(b.blockId);
-                  setPickerOpen(true);
-                }}
-              >
-                <span
-                  className={styles.blockSwatch}
-                  style={{
-                    backgroundColor: effectiveColor ? `#${effectiveColor.hex}` : '#EFEFEF',
-                  }}
-                />
-                <span className={styles.blockName}>
-                  {b.blockName}
-                  {b.required ? <em className={styles.required}>必选</em> : null}
-                </span>
-                <span className={styles.blockHex}>
-                  {effectiveColor ? `#${effectiveColor.hex}` : '未选择'}
-                </span>
-              </button>
-              {color && (
-                <button
-                  type="button"
-                  className={styles.clearBtn}
-                  onClick={() => clearColor(b.blockId)}
-                  aria-label={`清除${b.blockName}颜色`}
+      <section className={styles.section}>
+        <div className={styles.sectionHead}>
+          <h2 className={styles.sectionTitle}>
+            色块（{selected.length}/{MAX_SCHEME_COLORS}）
+          </h2>
+          <button
+            type="button"
+            className={styles.addColorBtn}
+            onClick={() => setPickerOpen(true)}
+            data-testid="add-color-button"
+          >
+            ＋ 添加色块
+          </button>
+        </div>
+
+        {selected.length === 0 ? (
+          <p className={styles.emptyHint} data-testid="color-list-empty">
+            还没有选择颜色，点「添加色块」从色彩库挑选
+          </p>
+        ) : (
+          <div className={styles.colorList} data-testid="color-list">
+            {selected.map((colorId, index) => {
+              const item = colors.find((c) => c.id === colorId);
+              const hex = item ? `#${item.hex}` : '未知';
+              return (
+                <div
+                  key={`${colorId}-${index}`}
+                  className={`${styles.colorRow} ${index === 0 ? styles.primaryRow : ''}`}
+                  data-testid={`color-row-${index}`}
+                  data-color-id={colorId}
+                  data-color-index={index}
                 >
-                  ✕
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                  <span
+                    className={styles.colorSwatch}
+                    style={{ backgroundColor: item ? `#${item.hex}` : '#EFEFEF' }}
+                  />
+                  <span className={styles.colorInfo}>
+                    <span className={styles.colorName}>
+                      {index === 0 && <em className={styles.primaryBadge}>主色</em>}
+                      <span className={styles.colorNumber}>{colorNumber(colorId)}</span>
+                      {item ? item.name : colorId}
+                    </span>
+                    <span className={styles.colorHex}>{hex}</span>
+                  </span>
+                  <span className={styles.rowActions}>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => moveColor(index, -1)}
+                      disabled={index === 0}
+                      aria-label={`把第 ${index + 1} 个色块上移`}
+                      data-testid={`color-up-${index}`}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => moveColor(index, 1)}
+                      disabled={index === selected.length - 1}
+                      aria-label={`把第 ${index + 1} 个色块下移`}
+                      data-testid={`color-down-${index}`}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => removeColor(index)}
+                      aria-label={`移除第 ${index + 1} 个色块`}
+                      data-testid={`color-remove-${index}`}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.sectionHead}>
+          <h2 className={styles.sectionTitle}>方案实例图（{instances.length}）</h2>
+          <label className={styles.uploadBtn} data-testid="instance-upload-label">
+            {uploading ? '上传中…' : '＋ 上传图片'}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className={styles.hiddenFile}
+          onChange={(e) => {
+            void handleFiles(e.target.files);
+            e.target.value = '';
+          }}
+              data-testid="instance-file-input"
+            />
+          </label>
+        </div>
+        <InstanceGallery
+          instances={instances}
+          localUrls={localUrls}
+          onDelete={(inst) => {
+            void handleDeleteInstance(inst);
+          }}
+        />
+      </section>
 
       <label className={styles.notesWrap}>
         <span className={styles.notesLabel}>备注</span>
@@ -367,9 +475,9 @@ export function SchemeEditor() {
 
       <ColorPicker
         open={pickerOpen}
-        title={currentBlock ? `为「${currentBlock.blockName}」选择颜色` : '选择颜色'}
+        title="选择颜色"
         colors={colors}
-        currentColorId={activeBlockId ? assignments[activeBlockId] ?? null : null}
+        currentColorId={null}
         onPick={pickColor}
         onClose={() => setPickerOpen(false)}
       />
@@ -418,13 +526,9 @@ export function SchemeEditor() {
       )}
 
       <ImageViewer open={previewOpen} onClose={() => setPreviewOpen(false)}>
-        <PoloSweaterSVG
-          style={styleDef}
-          assignments={assignments}
-          colorMap={colorMap}
-          showBadges={false}
-          testId="polo-sweater-svg-large"
-        />
+        <div className={styles.largePreview}>
+          <SchemePreview colors={selectedItems} testId="editor-preview-large" />
+        </div>
       </ImageViewer>
     </div>
   );

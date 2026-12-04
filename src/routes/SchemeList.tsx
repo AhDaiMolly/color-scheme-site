@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../hooks/useApp';
-import { buildColorMap } from '../utils/color';
+import { resolveColorItems } from '../utils/color';
 import { generateDefaultSchemeName, generateSchemeId, nowIso } from '../utils/id';
 import { pullSchemes, pushSchemes } from '../services/sync';
 import { loadConfig } from '../services/storage';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import PoloSweaterSVG from '../components/PoloSweaterSVG';
+import SchemeThumb from '../components/SchemeThumb';
+import SchemePreview from '../components/SchemePreview';
 import SchemeCard from '../components/SchemeCard';
 import ImageViewer from '../components/ImageViewer';
 import styles from './SchemeList.module.css';
@@ -14,7 +15,6 @@ import styles from './SchemeList.module.css';
 export function SchemeList() {
   const {
     colors,
-    styles: styleDefs,
     schemes,
     setSchemes,
     setRemoteSha,
@@ -27,8 +27,6 @@ export function SchemeList() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [viewerSchemeId, setViewerSchemeId] = useState<string | null>(null);
-
-  const colorMap = useMemo(() => buildColorMap(colors), [colors]);
 
   /** 启动时拉取远端方案 */
   const load = async () => {
@@ -86,12 +84,13 @@ export function SchemeList() {
       ...src,
       schemeId: generateSchemeId(),
       name: `${src.name} 副本`,
-      assignments: { ...src.assignments },
+      colors: [...src.colors],
+      instances: [...src.instances],
       createdAt: now,
       updatedAt: now,
     };
     setSchemes([copy, ...schemes]);
-    navigate(`/editor/${copy.schemeId}/${copy.styleId}`);
+    navigate(`/editor/${copy.schemeId}`);
   };
 
   /** 删除方案（二次确认） */
@@ -124,37 +123,43 @@ export function SchemeList() {
     navigate(`/compare/${a}/${b}`);
   };
 
+  /** 缩略图 = 所选色块按顺序排列的色条 */
   const renderThumb = (schemeId: string) => {
     const scheme = schemes.find((s) => s.schemeId === schemeId);
-    const styleDef = styleDefs.find((s) => s.styleId === scheme?.styleId);
-    if (!scheme || !styleDef) return null;
-    return (
-      <PoloSweaterSVG
-        style={styleDef}
-        assignments={scheme.assignments}
-        colorMap={colorMap}
-        showBadges={false}
-      />
-    );
+    if (!scheme) return null;
+    return <SchemeThumb colors={resolveColorItems(colors, scheme.colors)} />;
   };
 
   /** 大图浏览对应的方案预览 */
   const viewerScheme = viewerSchemeId ? schemes.find((s) => s.schemeId === viewerSchemeId) : null;
-  const viewerStyle = viewerScheme ? styleDefs.find((s) => s.styleId === viewerScheme.styleId) : null;
+  const viewerColors = useMemo(
+    () => (viewerScheme ? resolveColorItems(colors, viewerScheme.colors) : []),
+    [viewerScheme, colors],
+  );
 
   return (
     <div className={styles.page} data-testid="scheme-list-page">
       <header className={styles.header}>
         <h1 className={styles.title}>我的方案</h1>
-        <button
-          type="button"
-          className={styles.refresh}
-          onClick={load}
-          disabled={loading}
-          data-testid="scheme-refresh"
-        >
-          {loading ? '同步中…' : '同步'}
-        </button>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.refresh}
+            onClick={load}
+            disabled={loading}
+            data-testid="scheme-refresh"
+          >
+            {loading ? '同步中…' : '同步'}
+          </button>
+          <button
+            type="button"
+            className={styles.createBtn}
+            onClick={() => navigate('/editor/new')}
+            data-testid="create-scheme-button"
+          >
+            ＋ 新增方案
+          </button>
+        </div>
       </header>
 
       {message && (
@@ -184,10 +189,10 @@ export function SchemeList() {
           <button
             type="button"
             className={styles.createBtn}
-            onClick={() => navigate('/styles')}
+            onClick={() => navigate('/editor/new')}
             data-testid="create-first-scheme"
           >
-            去样式库创建第一个方案
+            新增第一个方案
           </button>
         </div>
       ) : (
@@ -198,11 +203,12 @@ export function SchemeList() {
               name={s.name}
               updatedAt={s.updatedAt}
               thumbnail={renderThumb(s.schemeId)}
+              badge={s.instances.length > 0 ? `${s.instances.length} 张实例图` : undefined}
               selected={selected.includes(s.schemeId)}
               showCheckbox
               onToggleSelect={() => toggleSelect(s.schemeId)}
-              onOpen={() => navigate(`/editor/${s.schemeId}/${s.styleId}`)}
-              onEdit={() => navigate(`/editor/${s.schemeId}/${s.styleId}`)}
+              onOpen={() => navigate(`/editor/${s.schemeId}`)}
+              onEdit={() => navigate(`/editor/${s.schemeId}`)}
               onCopy={() => copyScheme(s.schemeId)}
               onDelete={() => deleteScheme(s.schemeId)}
               onThumbClick={() => setViewerSchemeId(s.schemeId)}
@@ -212,13 +218,10 @@ export function SchemeList() {
       )}
 
       <ImageViewer open={viewerSchemeId !== null} onClose={() => setViewerSchemeId(null)}>
-        {viewerScheme && viewerStyle && (
-          <PoloSweaterSVG
-            style={viewerStyle}
-            assignments={viewerScheme.assignments}
-            colorMap={colorMap}
-            showBadges={false}
-            testId="polo-sweater-svg-large"
+        {viewerScheme && (
+          <SchemePreview
+            colors={viewerColors}
+            testId="scheme-preview-large"
           />
         )}
       </ImageViewer>

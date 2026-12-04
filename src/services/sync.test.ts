@@ -6,8 +6,9 @@ function make(id: string, updatedAt: string): ColorScheme {
   return {
     schemeId: id,
     name: id,
-    styleId: 'polo_sweater',
-    assignments: {},
+    colors: ['color_001', 'color_002'],
+    instances: [],
+    schemaVersion: 2,
     createdAt: '2026-11-27T10:00:00.000Z',
     updatedAt,
     notes: '',

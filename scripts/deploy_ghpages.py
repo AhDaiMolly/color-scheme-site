@@ -56,10 +56,12 @@ def main():
     final_tree = r['sha']
     print(f'Tree: {final_tree}')
 
-    msg = ('chore: 发布 v9 — 换色贴图加载加固 + 明暗贴图瘦身 + SW v9\n\n'
-                   '- 贴图加载超时降级 + 加载提示 + 引擎状态实例级收敛\n'
-                   '- _shade.png 灰度化（441KB → 277KB）\n'
-                   '- SW CACHE_NAME v9，APP_VERSION v9（2.0.4）', '/git/commits', {'message': msg, 'tree': final_tree,
+    msg = ('chore: 发布 v10「色彩」— 纯色块方案 + 新图标\n\n'
+           '- 应用更名「色彩」，新图标（多彩色卡，180/192/512）\n'
+           '- 我的方案改为 2~5 有序色块组合 + 实例多图\n'
+           '- 移除 polo 样式库与贴图换色链路\n'
+           '- SW CACHE_NAME v10，APP_VERSION v10（3.0.0）')
+    commit = api('POST', '/git/commits', {'message': msg, 'tree': final_tree,
                                           'parents': [parent] if parent else []})
     new_sha = commit['sha']
     print(f'Commit: {new_sha}')

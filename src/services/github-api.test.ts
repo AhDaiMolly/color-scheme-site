@@ -17,8 +17,9 @@ const SAMPLE: ColorScheme[] = [
   {
     schemeId: 'scheme_20261127_001',
     name: '樱花粉方案',
-    styleId: 'polo_sweater',
-    assignments: { collar: 'color_001', body: 'color_002', sleeve: 'color_002' },
+    colors: ['color_001', 'color_002'],
+    instances: [],
+    schemaVersion: 2,
     createdAt: '2026-11-27T14:08:00.000Z',
     updatedAt: '2026-11-27T14:08:00.000Z',
     notes: '',

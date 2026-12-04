@@ -1,6 +1,6 @@
 {
-  "name": "配色方案",
-  "short_name": "配色方案",
+  "name": "色彩",
+  "short_name": "色彩",
   "description": "个人缝纫配色辅助工具",
   "lang": "zh-CN",
   "start_url": "/color-scheme-site/",
@@ -20,7 +20,13 @@
       "src": "/color-scheme-site/icons/icon-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/color-scheme-site/icons/icon-512x512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

@@ -3,8 +3,7 @@ import styles from './BottomNav.module.css';
 
 const ITEMS = [
   { to: '/', label: '色彩库', icon: '🎨' },
-  { to: '/styles', label: '样式库', icon: '👕' },
-  { to: '/schemes', label: '我的方案', icon: '📁' },
+  { to: '/schemes', label: '我的方案', icon: '🧩' },
   { to: '/settings', label: '设置', icon: '⚙️' },
 ];
 

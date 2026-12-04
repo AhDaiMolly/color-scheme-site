@@ -70,16 +70,16 @@ def main():
     print(f'Final tree: {final_tree}')
 
     commit = api('POST', '/git/commits', {
-        'message': 'fix: 换色贴图加载加固 + 明暗贴图瘦身（v9）\n\n'
-                   '- loadImage 增加 25s 超时：任何一张贴图挂起都会降级为纯色填充，\n'
-                   '  不再出现「画布永久空白、引擎永远 pending」\n'
-                   '- 贴图加载期间显示提示文案（局部状态，不用全局引擎广播做判据）\n'
-                   '- 引擎状态收敛改为实例级：本实例一旦得出 canvas/flat 结论，\n'
-                   '  不再被别的预览实例广播的成功覆盖（否则诊断会撒谎）\n'
-                   '- _shade.png 由 RGBA 改存 8bit 灰度 PNG：解码后逐像素一致，\n'
-                   '  8 张贴图 441KB → 277KB（-38%）\n'
-                   '- SW CACHE_NAME v8 → v9，APP_VERSION v9（2.0.4）\n'
-                   '- 单元测试 82/82、冒烟 66/66、tsc/build/check:token 全绿',
+        'message': 'feat: 去样式库 + 方案改 2~5 色块组合 + 改名「色彩」新图标 (v10 / 3.0.0)\n\n'
+                   '- 移除 polo 样式库、贴图换色引擎与裁片分割脚本\n'
+                   '- 我的方案：新增入口，方案 = 2~5 个有序色块（#1 为主色）\n'
+                   '- 新预览：主色全屏铺底 + 辅色右侧小方块 + 色彩库编号/HEX 标注\n'
+                   '- 新增实例图字段：多图上传、客户端压缩、大图查看、删除\n'
+                   '- 列表缩略图改为按所选顺序排列的纯色条\n'
+                   '- 应用更名「色彩」，重绘 apple-touch-icon 与 manifest 图标\n'
+                   '- 数据模型 v2（colors/instances），旧 polo 方案已按需求删除\n'
+                   '- SW CACHE_NAME v10，APP_VERSION v10（3.0.0）\n'
+                   '- 单元测试 105/105、冒烟 84/84、tsc/build/check:token 全绿',
 
         'tree': final_tree,
         'parents': [parent_sha],
