@@ -1,8 +1,18 @@
+/* v12 修复：列表色块「全灰」
+ *
+ * 根因（已用 Chromium 复现，非 WebKit 专属）：
+ *   v11 把缩略图从「固定尺寸盒子」搬进了 auto 高度的 .colorRow 里，
+ *   .thumb 写成 height:100%，而父级高度不确定 ⇒ CSS 百分比高度退化为 auto，
+ *   .bar 的 height:100% 同样退化为 auto；又因为 height 的计算值不是 auto，
+ *   align-self:stretch 不生效 ⇒ 每根色条实际高度 0px，只剩 .thumb 自身的
+ *   背景色 #f2f3f5（灰）可见。
+ *
+ * 修法：给 .thumb 一个**明确高度**，色条改为由 flex 拉伸（height:auto + align-self:stretch）。
+ * 颜色本身一直是 inline style 写死的 HEX，不涉及 color-mix()/lab() 等 WebKit 兼容问题。 */
 .thumb {
   display: flex;
   width: 100%;
-  height: 100%;
-  min-height: 48px;
+  height: 48px;
   overflow: hidden;
   border-radius: 8px;
   background: #f2f3f5;
@@ -11,7 +21,8 @@
 .bar {
   flex: 1 1 0;
   min-width: 0;
-  height: 100%;
+  height: auto;
+  align-self: stretch;
 }
 
 .empty {
@@ -19,8 +30,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 100%;
-  min-height: 48px;
+  height: 48px;
   color: #9a9a9a;
   font-size: 12px;
   background: #f2f3f5;

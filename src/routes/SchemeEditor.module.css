@@ -1,5 +1,6 @@
 .page {
-  padding: 12px 14px 92px;
+  /* v12：底部留白 = 底部导航高度 + iPhone Home 指示条安全区 */
+  padding: 12px 14px calc(92px + var(--safe-bottom, 0px));
   position: relative;
 }
 
@@ -214,6 +215,38 @@
   cursor: not-allowed;
 }
 
+/* v12：拖拽手柄 —— touch-action:none 让浏览器不再接管纵向滑动（否则 iOS 会把拖动当成滚动），
+   -webkit-touch-callout 关掉长按弹菜单，user-select 关掉文字选中，避免拖拽被打断。 */
+.dragHandle {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid #ffd0e3;
+  background: #fff5fa;
+  color: #ff1493;
+  font-size: 15px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dragHandle:active {
+  cursor: grabbing;
+  background: #ffe6f1;
+}
+
+/* 被拖拽的那一行：抬起来、稍微放大一点点，给出明确的抓取反馈 */
+.draggingRow {
+  opacity: 0.92;
+  border-color: #ff69b4;
+  box-shadow: 0 6px 18px rgba(255, 105, 180, 0.28);
+  position: relative;
+  z-index: 3;
+}
+
 .uploadBtn {
   display: inline-block;
   border-radius: 999px;
@@ -280,7 +313,8 @@
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 92px;
+  /* v12：提示条同样要浮在底部导航之上，并避开 Home 指示条 */
+  bottom: calc(92px + var(--safe-bottom, 0px));
   transform: translateX(-50%);
   max-width: 86vw;
   padding: 10px 16px;

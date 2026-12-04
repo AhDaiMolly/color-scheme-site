@@ -67,6 +67,20 @@ const V2_SCHEMES = [
   },
 ];
 
+/** 带路由 state 的渲染：模拟从编辑器保存成功跳回来的场景 */
+function renderListWithState(state: Record<string, unknown>) {
+  return render(
+    <AppProvider>
+      <MemoryRouter initialEntries={[{ pathname: '/schemes', state }]}>
+        <Routes>
+          <Route path="/schemes" element={<SchemeList />} />
+          <Route path="/editor/:schemeId" element={<div data-testid="editor-stub">编辑器</div>} />
+        </Routes>
+      </MemoryRouter>
+    </AppProvider>,
+  );
+}
+
 function renderList() {
   return render(
     <AppProvider>
@@ -364,5 +378,31 @@ describe('我的方案页 · 搜索（方案名模糊 / 色彩名称模糊 / HEX
     await waitFor(() => expect(screen.getByTestId('scheme-search-count').textContent).toContain(
       '命中 2 / 3 个方案',
     ));
+  });
+});
+
+describe('我的方案页 · 保存成功回跳提示（v12）', () => {
+  it('携带 justSaved 进入列表时显示「方案已保存」', async () => {
+    mockRemote(V2_SCHEMES);
+    renderListWithState({ justSaved: true });
+    await waitFor(() => expect(screen.getAllByTestId('scheme-card')).toHaveLength(3));
+    expect(screen.getByTestId('scheme-saved-banner').textContent).toContain('方案已保存');
+  });
+
+  it('正常进入列表（无 justSaved）不显示保存提示', async () => {
+    mockRemote(V2_SCHEMES);
+    renderListWithState({});
+    await waitFor(() => expect(screen.getAllByTestId('scheme-card')).toHaveLength(3));
+    expect(screen.queryByTestId('scheme-saved-banner')).toBeNull();
+  });
+
+  it('点「同步」后保存提示消失', async () => {
+    mockRemote(V2_SCHEMES);
+    renderListWithState({ justSaved: true });
+    await waitFor(() => expect(screen.getAllByTestId('scheme-card')).toHaveLength(3));
+    expect(screen.getByTestId('scheme-saved-banner')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('scheme-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('scheme-saved-banner')).toBeNull());
   });
 });

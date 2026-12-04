@@ -7,6 +7,15 @@
   --text-sub: #8a8a8a;
   --border: #f2e4eb;
 
+  /* v12 · iPhone 安全区
+   * index.html 已加 viewport-fit=cover，页面会铺到刘海 / 灵动岛 / Home 指示条区域，
+   * 由这里统一声明一次安全区尺寸，页面内一律用 var(--safe-*) 取用。
+   * 桌面浏览器 env() 全部为 0px；测试里覆盖这几个变量即可模拟刘海。 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   color: var(--text);
@@ -37,6 +46,10 @@ body {
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  /* v12：顶部避开刘海 / 灵动岛，左右避开横屏时的圆角与home 指示条 */
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 
 .app-main {
@@ -57,12 +70,9 @@ body.preview-fullscreen {
   background: #000;
 }
 
-/* iOS standalone：顶部安全区 */
-@supports (-webkit-touch-callout: none) {
-  .app-root {
-    padding-top: env(safe-area-inset-top, 0);
-  }
-}
+/* v12：安全区改由 --safe-* 统一处理（原先只在 @supports(-webkit-touch-callout:none)
+ * 里给 .app-root 加 padding-top，iOS standalone 之外的场景取不到 env()），
+ * 此处不再重复设置，避免与上面的 padding-top 叠加两次。 */
 
 button {
   font-family: inherit;

@@ -1,5 +1,6 @@
 .page {
-  padding: 14px 14px 88px;
+  /* v12：底部留白 = 底部导航高度 + iPhone Home 指示条安全区 */
+  padding: 14px 14px calc(88px + var(--safe-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;

@@ -15,49 +15,53 @@
   background: transparent;
 }
 
-/* 主色标注：放在铺底区域左下角，只有「HEX + 名称」两项 */
+/* 主色标注（v12）：**去掉底衬**，文字直接用低饱和度颜色（由 mutedTextOn 决定深/浅档） */
 .primaryLabel {
   position: absolute;
   left: 12px;
   bottom: 12px;
   z-index: 2;
   max-width: 70%;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 4px 0;
   font-size: 13px;
   line-height: 1.45;
   font-weight: 600;
   letter-spacing: 0.02em;
-  background: rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-shadow: none;
 }
 
-/* 辅色小方块：屏幕右侧竖向排列，gap = 0（无缝紧密） */
+/* 辅色小方块（v12）
+ * - 竖向起点：容器正中（预览页容器 = 视口 ⇒ 约 50vh 屏幕正中），向下排列；
+ * - 横向：整列左移 20vw（1/5 屏宽），占 55vw~80vw，单块 25vw，gap = 0。 */
 .rail {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  top: 50%;
+  right: 20vw;
+  bottom: auto;
   z-index: 2;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   gap: 0;
-  align-items: flex-end;
+  align-items: flex-start;
+  width: 25vw;
 }
 
 .railItem {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* 紧密排列：紧贴上一块，不留缝隙 */
+  position: relative;
+  width: 25vw;
+  height: 25vw;
   margin: 0;
   padding: 0;
 }
 
 /* 辅色方块：边长 = 屏幕宽度的 1/4（25vw），无白边 / 无描边 / 无阴影 */
 .swatch {
+  position: absolute;
+  inset: 0;
   width: 25vw;
   height: 25vw;
   flex: 0 0 25vw;
@@ -67,16 +71,20 @@
   box-shadow: none;
 }
 
+/* 辅色标注（v12）：无底衬，低饱和度文字色 */
 .railLabel {
-  padding: 2px 6px;
-  border-radius: 6px;
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 0;
   font-size: 11px;
   line-height: 1.35;
   font-weight: 600;
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* 空态：还没选色 */

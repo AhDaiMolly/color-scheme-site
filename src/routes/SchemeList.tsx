@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../hooks/useApp';
 import { resolveColorItems } from '../utils/color';
 import { generateSchemeId, nowIso } from '../utils/id';
@@ -22,10 +22,19 @@ export function SchemeList() {
     setSyncStatus,
   } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const online = useOnlineStatus();
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
+  /**
+   * v12：从编辑器保存成功后自动回到本页，携带 state.justSaved。
+   * 单独用一个 state（而不是塞进 message）——因为本页挂载时会立刻 load()，
+   * load 成功会覆盖 message 成「已从 GitHub 同步 N 个方案」，把保存提示冲掉。
+   */
+  const [savedNotice, setSavedNotice] = useState<boolean>(
+    () => Boolean((location.state as { justSaved?: boolean } | null)?.justSaved),
+  );
   const [viewerSchemeId, setViewerSchemeId] = useState<string | null>(null);
   /** 搜索词（方案名 / 色彩名称 模糊；色彩编号 HEX 精准） */
   const [query, setQuery] = useState('');
@@ -151,7 +160,10 @@ export function SchemeList() {
           <button
             type="button"
             className={styles.refresh}
-            onClick={load}
+            onClick={() => {
+              setSavedNotice(false);
+              void load();
+            }}
             disabled={loading}
             data-testid="scheme-refresh"
           >
@@ -195,6 +207,16 @@ export function SchemeList() {
         <p className={styles.searchMeta} data-testid="scheme-search-count">
           搜索「{query}」命中 {visibleSchemes.length} / {schemes.length} 个方案
         </p>
+      )}
+
+      {/* v12：保存成功回到列表时的提示（优先于同步 message 显示，用户点「同步」后淡出） */}
+      {savedNotice && (
+        <div
+          className={`${styles.banner} ${styles.banner_ok}`}
+          data-testid="scheme-saved-banner"
+        >
+          方案已保存
+        </div>
       )}
 
       {message && (

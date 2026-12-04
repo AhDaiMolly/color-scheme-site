@@ -23,8 +23,9 @@
 
 .closeBtn {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top, 12px));
-  right: max(12px, env(safe-area-inset-right, 12px));
+  /* v12：全屏预览的关闭按钮必须落在安全区内（刘海 / 灵动岛右侧） */
+  top: calc(var(--safe-top, 0px) + 12px);
+  right: calc(var(--safe-right, 0px) + 12px);
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -48,7 +49,8 @@
 
 .content {
   max-width: min(100vw - 32px, 800px);
-  max-height: calc(100vh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  /* v12：上下都扣掉安全区，避免图片被刘海 / Home 指示条压住 */
+  max-height: calc(100vh - 32px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
   width: 100%;
   display: flex;
   align-items: center;
@@ -57,11 +59,24 @@
   border-radius: 16px;
 }
 
+/* iOS Safari：100vh 不含浏览器栏，用 dvh 更准 */
+@supports (height: 100dvh) {
+  .content {
+    max-height: calc(100dvh - 32px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+  }
+}
+
 .content > * {
   width: 100%;
   height: auto;
-  max-height: calc(100vh - 64px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100vh - 64px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
   object-fit: contain;
+}
+
+@supports (height: 100dvh) {
+  .content > * {
+    max-height: calc(100dvh - 64px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+  }
 }
 
 /* 全屏：内容 = 视口本身 */

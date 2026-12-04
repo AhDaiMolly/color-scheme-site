@@ -1,13 +1,14 @@
 .nav {
   position: fixed;
-  left: 0;
-  right: 0;
+  left: var(--safe-left, 0px);
+  right: var(--safe-right, 0px);
   bottom: 0;
   display: flex;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   border-top: 1px solid #F2E2EA;
-  padding-bottom: env(safe-area-inset-bottom, 0);
+  /* v12：底部避开 iPhone 的 Home 指示条 */
+  padding-bottom: var(--safe-bottom, 0px);
   z-index: 80;
 }
 

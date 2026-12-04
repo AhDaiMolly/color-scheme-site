@@ -56,6 +56,19 @@ export function SchemeEditor() {
   const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
   const [hydrated, setHydrated] = useState<boolean>(isNew);
   const toastTimer = useRef<number | undefined>(undefined);
+  /** v12：拖拽调序状态 */
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ pointerId: number; index: number } | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  /** v12：保存成功后自动退出编辑器 */
+  const exitTimer = useRef<number | undefined>(undefined);
+
+  /** 当前色块行（按显示顺序），拖拽时用来判断落点 */
+  const colorRowEls = (): HTMLElement[] => {
+    const root = listRef.current;
+    if (!root) return [];
+    return Array.from(root.querySelectorAll<HTMLElement>('[data-color-index]'));
+  };
 
   const showToast = useCallback((t: Toast) => {
     setToast(t);
@@ -66,6 +79,7 @@ export function SchemeEditor() {
   useEffect(() => {
     return () => {
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      if (exitTimer.current) window.clearTimeout(exitTimer.current);
     };
   }, []);
 
@@ -110,13 +124,71 @@ export function SchemeEditor() {
     });
   };
 
-  /** 上移 / 下移：调整色块顺序，第一个永远是主色 */
-  const moveColor = (index: number, delta: -1 | 1) => {
-    const next = [...selected];
-    const to = index + delta;
-    if (to < 0 || to >= next.length) return;
-    [next[index], next[to]] = [next[to], next[index]];
-    setSelected(next);
+  /** 把第 from 个色块移动到第 to 个位置（第一个永远是主色） */
+  const moveColor = (from: number, to: number) => {
+    if (from === to) return;
+    setSelected((prev) => {
+      if (from < 0 || from >= prev.length || to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    });
+  };
+
+  /**
+   * v12：拖拽调序。
+   * 用 Pointer Events（而不是 HTML5 drag&drop）——iOS Safari 的触屏上
+   * drag&drop 不可靠；指针事件 + touch-action:none 在 iPhone 上也能真正拖动。
+   * 拖动过程中实时换位，松手即生效；被拖的行用 data-dragging="true" 标记。
+   */
+  const startDrag = (index: number) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    // 只响应主键 / 触摸 / 触控笔
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* 某些浏览器不支持指针捕获，忽略 */
+    }
+    dragRef.current = { pointerId: e.pointerId, index };
+    setDragIndex(index);
+  };
+
+  const onDragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    const rows = colorRowEls();
+    if (rows.length === 0) return;
+    const y = e.clientY;
+    // 找到指针落在哪一行（取各行中线比较）
+    let target = rows.length - 1;
+    for (let i = 0; i < rows.length; i += 1) {
+      const rect = rows[i].getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) {
+        target = i;
+        break;
+      }
+    }
+    if (target !== st.index) {
+      moveColor(st.index, target);
+      st.index = target;
+      setDragIndex(target);
+    }
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    setDragIndex(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* 忽略 */
+    }
   };
 
   /** 移除色块：移除后下一个色块自动成为主色 */
@@ -189,6 +261,11 @@ export function SchemeEditor() {
       setRemoteSha(result.sha);
       setSyncStatus({ phase: 'ready', version: 'synced' });
       showToast({ kind: 'ok', text: '已保存到 GitHub 数据仓' });
+      // v12：保存成功后自动退出编辑器，回到「我的方案」列表（列表页给出保存成功提示）
+      if (exitTimer.current) window.clearTimeout(exitTimer.current);
+      exitTimer.current = window.setTimeout(() => {
+        navigate('/schemes', { state: { justSaved: true } });
+      }, 600);
     } catch (err) {
       if (err instanceof GithubError && err.status === 409) {
         // 冲突：先自动导出本地 JSON 备份，再进入三选一裁决
@@ -347,6 +424,12 @@ export function SchemeEditor() {
         主色全屏铺底，辅色以小方块排在右侧；第 1 个色块即主色
       </p>
 
+      {selected.length > 1 && (
+        <p className={styles.hint} data-testid="drag-hint">
+          长按 ≡ 拖动手柄可调整色块顺序，松手即生效
+        </p>
+      )}
+
       <section className={styles.section}>
         <div className={styles.sectionHead}>
           <h2 className={styles.sectionTitle}>
@@ -367,17 +450,22 @@ export function SchemeEditor() {
             还没有选择颜色，点「添加色块」从色彩库挑选（可多选）
           </p>
         ) : (
-          <div className={styles.colorList} data-testid="color-list">
+          <div className={styles.colorList} data-testid="color-list" ref={listRef}>
             {selected.map((colorId, index) => {
               const item = colors.find((c) => c.id === colorId);
               const hex = item ? `#${item.hex}` : '未知';
               return (
                 <div
-                  key={`${colorId}-${index}`}
-                  className={`${styles.colorRow} ${index === 0 ? styles.primaryRow : ''}`}
+                  /* v12：key 用 colorId（稳定身份）。拖拽过程中实时换序时 React 会移动 DOM 节点而不是重建，
+                     这样 pointer capture 不会在换序瞬间丢失 —— 这是 iPhone 上能连续拖的前提。 */
+                  key={colorId}
+                  className={`${styles.colorRow} ${index === 0 ? styles.primaryRow : ''} ${
+                    dragIndex === index ? styles.draggingRow : ''
+                  }`}
                   data-testid={`color-row-${index}`}
                   data-color-id={colorId}
                   data-color-index={index}
+                  data-dragging={dragIndex === index ? 'true' : 'false'}
                 >
                   <span
                     className={styles.colorSwatch}
@@ -391,25 +479,22 @@ export function SchemeEditor() {
                     <span className={styles.colorHex}>{hex}</span>
                   </span>
                   <span className={styles.rowActions}>
+                    {/* v12：调序改为拖拽（替换 ↑↓ 按钮）。用 Pointer Events 实现，
+                        iOS Safari 触屏上 HTML5 drag&drop 不可靠，这里 touch-action:none + 指针捕获，
+                        长按手柄即可拖动换序。 */}
                     <button
                       type="button"
-                      className={styles.iconBtn}
-                      onClick={() => moveColor(index, -1)}
-                      disabled={index === 0}
-                      aria-label={`把第 ${index + 1} 个色块上移`}
-                      data-testid={`color-up-${index}`}
+                      className={styles.dragHandle}
+                      onPointerDown={startDrag(index)}
+                      onPointerMove={onDragMove}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onLostPointerCapture={endDrag}
+                      onContextMenu={(e) => e.preventDefault()}
+                      aria-label={`拖动调整第 ${index + 1} 个色块的顺序`}
+                      data-testid={`color-drag-${index}`}
                     >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      onClick={() => moveColor(index, 1)}
-                      disabled={index === selected.length - 1}
-                      aria-label={`把第 ${index + 1} 个色块下移`}
-                      data-testid={`color-down-${index}`}
-                    >
-                      ↓
+                      ≡
                     </button>
                     <button
                       type="button"

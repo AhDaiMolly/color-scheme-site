@@ -83,13 +83,56 @@ export function deriveLightnessGroup(hex: string): LightnessGroup {
 export function readableTextOn(hex: string): string {
   const rgb = hexToRgb(hex);
   if (!rgb) return '#2E2E2E';
+  const luminance = relativeLuminance(hex);
+  return luminance > 0.45 ? '#2E2E2E' : '#FFFFFF';
+}
+
+/** WCAG 相对亮度（0~1） */
+export function relativeLuminance(hex: string): number {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 0;
   const toLin = (v: number) => {
     const s = v / 255;
     return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
   };
-  const luminance =
-    0.2126 * toLin(rgb.r) + 0.7152 * toLin(rgb.g) + 0.0722 * toLin(rgb.b);
-  return luminance > 0.45 ? '#2E2E2E' : '#FFFFFF';
+  return 0.2126 * toLin(rgb.r) + 0.7152 * toLin(rgb.g) + 0.0722 * toLin(rgb.b);
+}
+
+/** HSL → HEX（h: 0~360，s/l: 0~1） */
+export function hslToHex(h: number, s: number, l: number): string {
+  const hh = ((h % 360) + 360) % 360;
+  const ss = Math.min(1, Math.max(0, s));
+  const ll = Math.min(1, Math.max(0, l));
+  const c = (1 - Math.abs(2 * ll - 1)) * ss;
+  const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+  const m = ll - c / 2;
+  let rgb: [number, number, number];
+  if (hh < 60) rgb = [c, x, 0];
+  else if (hh < 120) rgb = [x, c, 0];
+  else if (hh < 180) rgb = [0, c, x];
+  else if (hh < 240) rgb = [0, x, c];
+  else if (hh < 300) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+  const toHex = (v: number) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, '0')
+      .toUpperCase();
+  return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`;
+}
+
+/**
+ * v12：在给定底色上使用「低饱和度」文字色（替代纯黑 / 纯白）。
+ * - 保留一点点主色色相（饱和度 10~14%），观感是雾蒙蒙的灰调而不是纯灰；
+ * - 底色亮 → 深色档，底色暗 → 浅色档，按 WCAG 相对亮度 0.18 分档；
+ * - 说明：纯黑/纯白能到 21:1，低饱和化后在中明度底色上对比度会降到 3.5~4.8:1，
+ *   这是「低饱和」这个诉求本身的取舍（详见交付说明）。
+ */
+export function mutedTextOn(hex: string): string {
+  const hsl = hexToHsl(hex);
+  const h = hsl ? Math.round(hsl.h) : 0;
+  const luminance = relativeLuminance(hex);
+  return luminance > 0.18 ? hslToHex(h, 0.14, 0.16) : hslToHex(h, 0.1, 0.9);
 }
 
 /** 构造 colorId → '#HEX' 映射 */

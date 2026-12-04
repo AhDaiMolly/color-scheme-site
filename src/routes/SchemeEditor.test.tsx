@@ -4,6 +4,21 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from '../hooks/useApp';
 import SchemeEditor from './SchemeEditor';
 
+// jsdom 没有 PointerEvent 构造器；补一个最小实现，让 pointerdown / move / up
+// 能带上 pointerId / pointerType / clientY（拖拽调序测试依赖这几个字段）。
+if (typeof (window as unknown as { PointerEvent?: unknown }).PointerEvent !== 'function') {
+  class PointerEventShim extends MouseEvent {
+    pointerId: number;
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+      this.pointerType = init.pointerType ?? 'mouse';
+    }
+  }
+  (window as unknown as { PointerEvent: unknown }).PointerEvent = PointerEventShim;
+}
+
 function rowCount(): number {
   return document.querySelectorAll('[data-testid^="color-row-"]').length;
 }
@@ -155,19 +170,46 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
     expect(rowCount()).toBe(5);
   });
 
-  it('上移 / 下移改变顺序，主色随之切换（第一永远是主色）', async () => {
+  it('拖拽调序：按住 ≡ 手柄向下拖到第 3 行，色块换位、主色随之切换（第一永远是主色）', async () => {
     renderEditor();
     await pick('color_002');
     await pick('color_003');
+    await pick('color_008');
 
-    fireEvent.click(screen.getByTestId('color-up-1'));
+    // v12：↑↓ 按钮被拖拽取代（替换而非并存）
+    expect(screen.queryByTestId('color-up-1')).toBeNull();
+    expect(screen.queryByTestId('color-down-0')).toBeNull();
+    expect(screen.getByTestId('drag-hint')).toBeTruthy();
+
+    // jsdom 没有布局引擎：给三行真实的纵向位置（行高 50、行距 56）
+    const rows = [0, 1, 2].map((i) => screen.getByTestId(`color-row-${i}`));
+    rows.forEach((row, i) => {
+      const top = i * 56;
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top,
+        height: 50,
+        bottom: top + 50,
+        left: 0,
+        right: 300,
+        width: 300,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect);
+    });
+
+    const handle = screen.getByTestId('color-drag-0');
+    fireEvent.pointerDown(handle, { pointerId: 7, pointerType: 'touch', clientY: 10 });
+    // clientY=118 落在第 3 行的上半部分（中点 137）→ 落到索引 2
+    fireEvent.pointerMove(handle, { pointerId: 7, pointerType: 'touch', clientY: 118 });
+    fireEvent.pointerUp(handle, { pointerId: 7, pointerType: 'touch', clientY: 118 });
+
     expect(screen.getByTestId('color-row-0').getAttribute('data-color-id')).toBe('color_003');
-    expect(screen.getByTestId('color-row-1').getAttribute('data-color-id')).toBe('color_002');
-    expect(screen.getByTestId('editor-preview').getAttribute('data-primary-color')).toBe(
-      'color_003',
-    );
-    // 第 1 位不能再上移
-    expect((screen.getByTestId('color-up-0') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('color-row-2').getAttribute('data-color-id')).toBe('color_002');
+    expect(screen.getByTestId('editor-preview').getAttribute('data-primary-color')).toBe('color_003');
+    // 主色徽标跟着第 1 行
+    expect(screen.getByTestId('color-row-0').textContent).toContain('主色');
+    expect(screen.getByTestId('color-row-2').textContent).not.toContain('主色');
   });
 
   it('移除第 1 个色块后，原第 2 个自动成为主色', async () => {
@@ -233,6 +275,8 @@ describe('保存方案', () => {
     expect(saved[0].schemeId).toMatch(/^scheme_\d{8}_\d{6}_[a-z0-9]+$/);
     // 乐观锁基线
     expect(body.sha).toBe('sha_1');
+    // v12：保存成功后自动退出编辑器，回到「我的方案」列表
+    await waitFor(() => expect(screen.getByTestId('list-stub')).toBeTruthy(), { timeout: 2000 });
   });
 });
 
@@ -456,6 +500,8 @@ describe('v11 方案名称：默认置空 + 界面兜底', () => {
     );
     const saved = JSON.parse(decoded);
     expect(saved[0].name).toBe('');
+    // v12：保存成功后自动退出编辑器，回到「我的方案」列表
+    await waitFor(() => expect(screen.getByTestId('list-stub')).toBeTruthy(), { timeout: 2000 });
   });
 
   it('填写了名称就按填写值保存', async () => {
@@ -486,5 +532,7 @@ describe('v11 方案名称：默认置空 + 界面兜底', () => {
     );
     const saved = JSON.parse(decoded);
     expect(saved[0].name).toBe('秋冬大地色');
+    // v12：保存成功后自动退出编辑器，回到「我的方案」列表
+    await waitFor(() => expect(screen.getByTestId('list-stub')).toBeTruthy(), { timeout: 2000 });
   });
 });

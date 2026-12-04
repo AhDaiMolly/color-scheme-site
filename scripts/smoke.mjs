@@ -4,12 +4,20 @@
  * 覆盖：
  *  一 身份与导航（title/apple-title=色彩、三个纯文字页签、无 emoji）
  *  二 色彩库（色卡 / 大图 HEX / 复制 / 搜索 / 筛选）
- *  三 设置页（配置保存 / 连接测试 / 版本 v11 / 无渲染引擎项 / iOS 换图标提示）
+ *  三 设置页（配置保存 / 连接测试 / 版本 v12 / 无渲染引擎项 / iOS 换图标提示）
  *  四 我的方案（色块一行平铺 / 名称在色条下方 / 无更新时间与实例数 / 左滑露出三按钮）
- *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注只有 HEX+名称 / 辅色 25vw 无缝无边 / 保存）
+ *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / 辅色 25vw 左移 20vw / 拖拽调序 / 保存后自动跳回列表）
+ *  v12 专项（对照 iPhone 真机反馈 7 条）：
+ *    1 安全区（viewport-fit=cover + env(safe-area-inset-*)：顶部 47 / 底部 34）
+ *    2 预览辅色竖列：左边缘 55vw、右边缘 80vw、纵向起点 50%
+ *    3 标注无底衬 + 低饱和文字
+ *    4 色块拖拽调序（Pointer Events，↑↓ 按钮已移除）
+ *    5 列表缩略图色条真实颜色且高度非 0（v11 灰块的布局根因回归）
+ *    6 保存后自动退出编辑器 + 列表「方案已保存」提示
+ *    7 左滑操作按钮低饱和粉
  *  六 列表回读（新方案色条顺序）
  *  七 并排对比已下线（无入口 / 无路由）+ 搜索三口径（方案名模糊 / 色彩名模糊 / HEX 精准）
- *  八 PWA（manifest/title/图标像素/SW v11）
+ *  八 PWA（manifest/title/图标像素/SW v12）
  *  九 安全（令牌只发 api.github.com、不外发、不进 URL）
  *
  * 用法：
@@ -158,6 +166,43 @@ async function dispatchClick(page, selector) {
     return true;
   });
   if (!ok) throw new Error(`未找到元素：${selector}`);
+}
+
+/**
+ * v12：用 Pointer Events 模拟「按住 ≡ 手柄把第 from 行拖到 to 行」。
+ * 真实 iPhone 上由系统产生这些 pointer 事件；这里在页面里合成同序列，
+ * 与组件内的 onPointerDown/Move/Up 完全同一条代码路径。
+ */
+async function pointerDrag(page, from, to) {
+  await page.evaluate(
+    (fromIdx, toIdx) => {
+      const rows = Array.from(document.querySelectorAll('[data-testid^="color-row-"]'));
+      const fromRect = rows[fromIdx].getBoundingClientRect();
+      const toRect = rows[toIdx].getBoundingClientRect();
+      const handle = document.querySelector(`[data-testid="color-drag-${fromIdx}"]`);
+      const y0 = fromRect.top + fromRect.height / 2;
+      // 往下拖 → 落在目标行上半部分；往上拖 → 落在目标行下半部分
+      // 往下拖 → 落在目标行上半部分（中点之上）；往上拖 → 落在目标行上沿之上
+      const y1 = toIdx > fromIdx ? toRect.top + toRect.height * 0.25 : toRect.top - 4;
+      const mk = (type, y) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: 'touch',
+          isPrimary: true,
+          buttons: 1,
+          clientX: fromRect.left + 24,
+          clientY: y,
+        });
+      handle.dispatchEvent(mk('pointerdown', y0));
+      handle.dispatchEvent(mk('pointermove', (y0 + y1) / 2));
+      handle.dispatchEvent(mk('pointermove', y1));
+      handle.dispatchEvent(mk('pointerup', y1));
+    },
+    from,
+    to,
+  );
 }
 
 /** 解码 PNG（8bit，colorType 2/6）原始 RGBA 像素，用于图标逐像素校验 */
@@ -399,10 +444,50 @@ async function main() {
       return req.abort();
     });
 
+    // v12：Chromium 不支持 iOS 的 env(safe-area-inset-*)，这里把四个安全区变量覆盖成
+    // iPhone 刘海机型（如 iPhone 14 / 15）的真实数值（顶部 47 / 底部 34），
+    // 用来验证「内容避开刘海与 Home 指示条」的布局。真机上由 iOS 原生 env() 提供同样数值。
+    await page.evaluateOnNewDocument(() => {
+      const inject = () => {
+        const s = document.createElement('style');
+        s.id = 'smoke-safe-area';
+        s.textContent =
+          ':root{--safe-top:47px !important;--safe-bottom:34px !important;--safe-left:0px !important;--safe-right:0px !important;}';
+        document.head.appendChild(s);
+      };
+      if (document.head) inject();
+      else document.addEventListener('DOMContentLoaded', inject, { once: true });
+    });
+
     // ---------------------------------------------------------------- 一
     console.log('【一】身份与导航');
     await page.goto(baseUrl, { waitUntil: 'networkidle2' });
     await page.waitForSelector('[data-testid="color-grid"]');
+
+    // v12 要求 1：iPhone 安全区适配
+    const safe = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const app = document.querySelector('.app-root');
+      const navEl = document.querySelector('[data-testid="bottom-nav"]');
+      const navCs = navEl ? getComputedStyle(navEl) : null;
+      const nr = navEl ? navEl.getBoundingClientRect() : null;
+      return {
+        safeTop: root.getPropertyValue('--safe-top').trim(),
+        safeBottom: root.getPropertyValue('--safe-bottom').trim(),
+        appPadTop: app ? getComputedStyle(app).paddingTop : '',
+        navPadBottom: navCs ? navCs.paddingBottom : '',
+        navContentBottom: nr ? Math.round(nr.bottom - parseFloat(navCs.paddingBottom || '0')) : 0,
+        vh: window.innerHeight,
+        viewportMeta: document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '',
+      };
+    });
+    check('要求 1：viewport meta 含 viewport-fit=cover', /viewport-fit=cover/.test(safe.viewportMeta), safe.viewportMeta);
+    check('要求 1：顶部内容避开刘海（.app-root padding-top = 47px）', safe.appPadTop === '47px', `--safe-top=${safe.safeTop} padding-top=${safe.appPadTop}`);
+    check(
+      '要求 1：底部导航避开 Home 指示条（padding-bottom=34px，内容底边 = 844-34）',
+      safe.navPadBottom === '34px' && safe.navContentBottom === safe.vh - 34,
+      `padding-bottom=${safe.navPadBottom} 内容底边=${safe.navContentBottom}/${safe.vh}`,
+    );
 
     const head = await page.evaluate(() => {
       const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') || '';
@@ -532,7 +617,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v11（3.1.0）', /v11/.test(settingsInfo.version) && /3\.1\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v12（3.2.0）', /v12/.test(settingsInfo.version) && /3\.2\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -590,6 +675,11 @@ async function main() {
     check('要求 9：色块一行平铺（A 方案 3 条在同一行）', listInfo[0].barCount === 3 && listInfo[0].sameRow, `${listInfo[0].barCount} 条 sameRow=${listInfo[0].sameRow}`);
     check('要求 9：平铺色条等宽且铺满整行', listInfo[0].equalWidth && listInfo[0].sumWidth >= listInfo[0].rowWidth - 2, `色条合计 ${listInfo[0].sumWidth}px / 行宽 ${listInfo[0].rowWidth}px`);
     check('色条首块 = 主色 #FFB6C1', listInfo[0].firstBar === 'rgb(255, 182, 193)', listInfo[0].firstBar);
+    check(
+      'v12-5：缩略图色条有实际高度（v11 全灰 bug 的回归断言，不是灰底而是真色）',
+      listInfo[0].rects.length === 3 && listInfo[0].rects.every((r) => r.h >= 40),
+      listInfo[0].rects.map((r) => `${r.w}x${r.h}`).join(','),
+    );
     check(
       '要求 9：方案名显示在色条下方（DOM 顺序 + 几何位置）',
       listInfo[0].nameBelow && listInfo[0].domOrder[0] === 'scheme-color-row' && listInfo[0].domOrder[1] === 'scheme-name',
@@ -663,6 +753,19 @@ async function main() {
       `swiped=${swipeState.swiped} buttons=${swipeState.buttons.join(',')}（${swipePath}）`,
     );
     check('要求 9：左滑后内容层左移 192px（按钮从右侧露出）', /matrix\(1, 0, 0, 1, -192, 0\)/.test(swipeState.transform), `${swipeState.transform}（${swipePath}）`);
+    const swipeColors = await page.evaluate(() => {
+      const actions = document.querySelector('[data-testid="scheme-actions"]');
+      return Array.from(actions?.querySelectorAll('button') || []).map((b) => ({
+        text: (b.textContent || '').trim(),
+        bg: getComputedStyle(b).backgroundColor,
+      }));
+    });
+    const lowSatPink = new Set(['rgb(249, 210, 222)', 'rgb(244, 184, 203)', 'rgb(236, 157, 180)']);
+    check(
+      'v12-7：左滑操作按钮为低饱和粉色系（编辑/复制/删除同色系，删除不再是刺眼红）',
+      swipeColors.length === 3 && swipeColors.every((c) => lowSatPink.has(c.bg)),
+      swipeColors.map((c) => `${c.text}=${c.bg}`).join(' | '),
+    );
     await shot(page, '04d-scheme-list-swipe-actions.png');
     // 复位（点内容层收起），不影响后续流程
     await dispatchClick(page, '[data-testid="scheme-color-row"]');
@@ -752,13 +855,19 @@ async function main() {
         hasNumberNode: !!el('editor-preview-primary-number'),
         primaryLabelText: (el('editor-preview-primary-label')?.textContent || '').replace(/\s+/g, ' ').trim(),
         primaryTextColor: getComputedStyle(el('editor-preview-primary-label')).color,
-        railCount: swatches.length,
-        rects,
+        primaryLabelBg: getComputedStyle(el('editor-preview-primary-label')).backgroundColor,
+        primaryLabelShadow: getComputedStyle(el('editor-preview-primary-label')).textShadow,
         label0: (el('editor-preview-label-0')?.textContent || '').replace(/\s+/g, ' ').trim(),
         label1: (el('editor-preview-label-1')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        label0Color: getComputedStyle(el('editor-preview-label-0')).color,
+        label0Bg: getComputedStyle(el('editor-preview-label-0')).backgroundColor,
+        railCount: swatches.length,
+        rects,
         previewRadius: getComputedStyle(previewEl).borderTopLeftRadius,
         previewW: pr ? Math.round(pr.width) : 0,
+        previewH: pr ? Math.round(pr.height) : 0,
         previewLeft: pr ? Math.round(pr.left) : 0,
+        previewTop: pr ? Math.round(pr.top) : 0,
         wrapW: wr ? Math.round(wr.width) : 0,
         wrapMarginLeft: wrap ? getComputedStyle(wrap).marginLeft : '',
         swatchGap: rects.length > 1 ? rects[1].top - rects[0].bottom : 0,
@@ -771,7 +880,25 @@ async function main() {
       !preview.hasNumberNode && preview.primaryHex === '#FF69B4' && preview.primaryName === '桃红' && !/color_\d+/.test(preview.primaryLabelText) && !/\d{3}/.test(preview.primaryLabelText),
       `「${preview.primaryLabelText}」`,
     );
-    check('深色主色上使用浅色文字', preview.primaryTextColor === 'rgb(255, 255, 255)', preview.primaryTextColor);
+    check(
+      'v12-3：主色标注无底衬（背景透明 / 无阴影）',
+      (preview.primaryLabelBg === 'rgba(0, 0, 0, 0)' || preview.primaryLabelBg === 'transparent') &&
+        preview.primaryLabelShadow === 'none',
+      `bg=${preview.primaryLabelBg} shadow=${preview.primaryLabelShadow}`,
+    );
+    check(
+      'v12-3：主色标注为低饱和文字（#FF69B4 上取深调 muted，非纯白 / 纯黑）',
+      preview.primaryTextColor === 'rgb(47, 35, 41)' &&
+        preview.primaryTextColor !== 'rgb(255, 255, 255)' &&
+        preview.primaryTextColor !== 'rgb(46, 46, 46)',
+      preview.primaryTextColor,
+    );
+    check(
+      'v12-3：辅色标注同样无底衬 + 低饱和文字',
+      (preview.label0Bg === 'rgba(0, 0, 0, 0)' || preview.label0Bg === 'transparent') &&
+        preview.label0Color === 'rgb(47, 35, 41)',
+      `bg=${preview.label0Bg} color=${preview.label0Color}`,
+    );
     check('要求 5：辅色以 2 个小方块排在右侧', preview.railCount === 2, `${preview.railCount} 个`);
     check(
       '要求 4：辅色标注只有 HEX + 名称（不含 003/008 这类编号）',
@@ -788,12 +915,20 @@ async function main() {
       preview.rects.every((r) => r.border === '0px' && (r.shadow === 'none' || r.shadow === '') && r.radius === '0px'),
       preview.rects.map((r) => `border=${r.border} shadow=${r.shadow} radius=${r.radius}`).join(' | '),
     );
+    const expLeft = Math.round(preview.vw * 0.55);
+    const expRight = Math.round(preview.vw * 0.8);
     check(
-      '要求 5：辅色方块右侧竖向紧密排列（gap=0，贴右边缘）',
-      preview.swatchGap === 0 &&
+      'v12-2：辅色竖列整列左移 20vw（左边缘 55vw / 右边缘 80vw）',
+      preview.rects.every((r) => Math.abs(r.left - expLeft) <= 2) &&
+        preview.rects.every((r) => Math.abs(r.left + r.w - expRight) <= 2),
+      `${preview.rects.map((r) => `${r.left}~${r.left + r.w}`).join(',')} / 期望 ${expLeft}~${expRight}`,
+    );
+    check(
+      'v12-2：辅色竖列纵向起点在容器正中（约 50vh），向下紧密排列 gap=0',
+      Math.abs(preview.rects[0].top - preview.previewTop - preview.previewH / 2) <= 3 &&
         preview.rects[1].top >= preview.rects[0].bottom &&
-        Math.abs(preview.rects[0].left + preview.rects[0].w - (preview.previewLeft + preview.previewW)) <= 2,
-      `gap=${preview.swatchGap} 右边缘=${preview.rects[0].left + preview.rects[0].w}/${preview.previewLeft + preview.previewW}`,
+        preview.swatchGap === 0,
+      `首块 top=${preview.rects[0].top} 容器=${preview.previewTop}..${preview.previewTop + preview.previewH} gap=${preview.swatchGap}`,
     );
     check(
       '要求 3：预览区无圆角、铺满所在容器（负 margin 出血）',
@@ -802,20 +937,37 @@ async function main() {
     );
     await shot(page, '02-editor-new-scheme.png');
 
-    // 排序：下移主色 → 第 2 色成为主色；再上移还原
-    await dispatchClick(page, '[data-testid="color-down-0"]');
-    await sleep(250);
-    const afterDown = await page.$eval('[data-testid="editor-preview"]', (el) => getComputedStyle(el).backgroundColor);
-    check('下移后第 2 色变为主色（#FF0000）', afterDown === 'rgb(255, 0, 0)', afterDown);
-    const upDisabled = await page.evaluate(() => {
-      const d = document.querySelector('[data-testid="color-up-0"]');
-      return { disabled: !!d?.disabled, p: document.querySelector('[data-testid="editor-preview-primary-hex"]')?.textContent?.trim() };
-    });
-    check('新主色上移按钮禁用（主色不能前移）', upDisabled.disabled === true && upDisabled.p === '#FF0000', `disabled=${upDisabled.disabled} 主色=${upDisabled.p}`);
-    await dispatchClick(page, '[data-testid="color-up-1"]');
-    await sleep(250);
-    const afterUp = await page.$eval('[data-testid="editor-preview"]', (el) => getComputedStyle(el).backgroundColor);
-    check('上移还原后主色回到 #FF69B4', afterUp === 'rgb(255, 105, 180)', afterUp);
+    // v12 要求 4：色块顺序改为拖拽调整（↑↓ 按钮被替换，不是并存）
+    const dragUi = await page.evaluate(() => ({
+      up: !!document.querySelector('[data-testid="color-up-0"]'),
+      down: !!document.querySelector('[data-testid="color-down-0"]'),
+      handles: document.querySelectorAll('[data-testid^="color-drag-"]').length,
+      hint: !!document.querySelector('[data-testid="drag-hint"]'),
+      touchAction: getComputedStyle(document.querySelector('[data-testid="color-drag-0"]')).touchAction,
+    }));
+    check(
+      'v12-4：↑↓ 按钮已移除，改为 ≡ 拖拽手柄（touch-action=none）',
+      !dragUi.up && !dragUi.down && dragUi.handles === 3 && dragUi.hint && dragUi.touchAction === 'none',
+      `up=${dragUi.up} down=${dragUi.down} 手柄=${dragUi.handles} hint=${dragUi.hint} touch-action=${dragUi.touchAction}`,
+    );
+    await pointerDrag(page, 0, 2);
+    await sleep(300);
+    const afterDrag = await page.evaluate(() => ({
+      bg: getComputedStyle(document.querySelector('[data-testid="editor-preview"]')).backgroundColor,
+      ids: Array.from(document.querySelectorAll('[data-testid^="color-row-"]')).map((r) => r.getAttribute('data-color-id')),
+      badgeFirst: (document.querySelector('[data-testid="color-row-0"]')?.innerText || '').includes('主色'),
+    }));
+    check(
+      'v12-4：按住手柄把主色拖到最下方 → 第 2 色成为主色（#FF0000）',
+      afterDrag.bg === 'rgb(255, 0, 0)' && afterDrag.ids.join(',') === 'color_003,color_008,color_002',
+      `${afterDrag.bg} ${afterDrag.ids.join(',')}`,
+    );
+    check('v12-4：主色徽标跟随换到第 1 行', afterDrag.badgeFirst === true, String(afterDrag.badgeFirst));
+    await shot(page, '02b-editor-drag-reorder.png');
+    await pointerDrag(page, 2, 0);
+    await sleep(300);
+    const afterDragBack = await page.$eval('[data-testid="editor-preview"]', (el) => getComputedStyle(el).backgroundColor);
+    check('v12-4：拖回顶部后主色还原 #FF69B4', afterDragBack === 'rgb(255, 105, 180)', afterDragBack);
 
     // 大图预览（要求 3：全屏铺满整个视口）
     await dispatchClick(page, '[data-testid="editor-expand-preview"]');
@@ -950,12 +1102,12 @@ async function main() {
 
     const putsBefore = schemePuts.length;
     await dispatchClick(page, '[data-testid="scheme-save"]');
-    await page.waitForFunction(() => {
-      const t = document.querySelector('[data-testid="editor-toast"]');
-      return !!t && /已保存/.test(t.textContent || '');
-    }, { timeout: 8000 });
-    const toast = await page.$eval('[data-testid="editor-toast"]', (el) => el.textContent || '');
-    check('保存成功提示', toast.includes('已保存到 GitHub 数据仓'), toast.trim());
+    // v12 要求 6：保存成功后自动退出编辑器回到列表（约 600ms 后跳转），列表给出「方案已保存」
+    await page.waitForSelector('[data-testid="scheme-list-page"]', { timeout: 8000 });
+    const savedBanner = await page
+      .$eval('[data-testid="scheme-saved-banner"]', (el) => (el.textContent || '').trim())
+      .catch(() => '');
+    check('v12-6：保存成功后自动跳出编辑器，回到「我的方案」列表并提示「方案已保存」', /方案已保存/.test(savedBanner), savedBanner || '无提示');
     check('保存触发 schemes.json PUT（带 sha 乐观锁）', schemePuts.length === putsBefore + 1, `${schemePuts.length} 次`);
     const saved = remoteSchemes.find((s) => s.name === '冒烟新方案');
     check('远端记录写入 3 个有序色块', !!saved && saved.colors.join(',') === 'color_002,color_003,color_008', saved ? saved.colors.join(',') : '未找到');
@@ -1118,7 +1270,17 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v11', cacheName === 'color-scheme-v11', cacheName);
+    check('SW 缓存版本递增为 v12', cacheName === 'color-scheme-v12', cacheName);
+    // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
+    // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
+    // 但仍然全局确认没有引入这类不兼容写法）
+    const cssFiles = fs.readdirSync(path.join(DIST, 'assets')).filter((f) => f.endsWith('.css'));
+    const cssText = cssFiles.map((f) => fs.readFileSync(path.join(DIST, 'assets', f), 'utf-8')).join('\n');
+    check(
+      'v12-5：构建产物 CSS 无 color-mix()/lab()/lch()/oklch()/color() 等 WebKit 兼容性风险写法',
+      !/color-mix\(|\blab\(|\blch\(|\boklch\(|\bcolor\(/.test(cssText),
+      `扫描 ${cssFiles.length} 个 CSS，命中 ${(cssText.match(/color-mix\(|\blab\(|\blch\(|\boklch\(|\bcolor\(/g) || []).length} 处`,
+    );
     const distFiles = fs.readdirSync(path.join(DIST, 'icons'));
     check('dist 含 180 图标', distFiles.some((f) => f.includes('180')), distFiles.join(','));
     const plain512 = fs.readFileSync(path.join(DIST, 'icons', 'icon-512x512.png'));

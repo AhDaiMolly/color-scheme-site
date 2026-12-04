@@ -32,7 +32,7 @@
 .action {
   flex: 1 1 0;
   border: none;
-  color: #fff;
+  color: #7A2F4B;
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
@@ -43,19 +43,23 @@
 }
 
 .action:active {
-  filter: brightness(0.9);
+  filter: brightness(0.94);
 }
 
+/* v12：滑动露出的操作按钮统一改成**低饱和度粉色系**（不再刺眼，删除键也同色系） */
 .editAction {
-  background: #FF69B4;
+  background: #F9D2DE;
+  color: #8A3E58;
 }
 
 .copyAction {
-  background: #7C8CF8;
+  background: #F4B8CB;
+  color: #7A2F4B;
 }
 
 .deleteAction {
-  background: #E05A5A;
+  background: #EC9DB4;
+  color: #6B2039;
 }
 
 /* 内容层：左滑时整体左移，露出右侧按钮 */
