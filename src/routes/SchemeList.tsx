@@ -4,6 +4,7 @@ import { useApp } from '../hooks/useApp';
 import { resolveColorItems } from '../utils/color';
 import { generateDefaultSchemeName, generateSchemeId, nowIso } from '../utils/id';
 import { pullSchemes, pushSchemes } from '../services/sync';
+import { deleteInstance } from '../services/instances';
 import { loadConfig } from '../services/storage';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import SchemeThumb from '../components/SchemeThumb';
@@ -109,7 +110,22 @@ export function SchemeList() {
       const fresh = await pullSchemes(cfg);
       const result = await pushSchemes(cfg, next, fresh.sha);
       setRemoteSha(result.sha);
-      setMessage({ kind: 'ok', text: '已删除并同步到 GitHub' });
+      // schemes.json 已更新后再清理实例图：顺序反了会出现「方案还在、图已删」
+      const orphans = target.instances.map((i) => i.path).filter(Boolean);
+      const failed: string[] = [];
+      for (const p of orphans) {
+        try {
+          await deleteInstance(cfg.token, cfg.repo, cfg.branch, p);
+        } catch {
+          failed.push(p);
+        }
+      }
+      setMessage({
+        kind: failed.length ? 'info' : 'ok',
+        text: failed.length
+          ? `已删除并同步到 GitHub（${failed.length} 张实例图清理失败，可在数据仓手动删除）`
+          : '已删除并同步到 GitHub',
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '同步失败';
       setMessage({ kind: 'error', text: `本地已删除，但同步失败：${msg}` });

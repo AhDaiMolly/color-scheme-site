@@ -693,6 +693,31 @@ async function main() {
     check('新方案卡片显示实例图徽标', !!newCard && /1\s*张/.test(newCard.badge), newCard ? newCard.badge : '无');
     await shot(page, '04b-scheme-list-after-save.png');
 
+    // 删除刚建的方案：schemes.json 先更新，再清理数据仓里的实例图文件
+    const deletesBefore = instanceDeletes.length;
+    page.on('dialog', async (d) => {
+      await d.accept();
+    });
+    await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('[data-testid="scheme-card"]'));
+      const card = cards.find((c) => c.innerText.includes('冒烟新方案'));
+      const btn = card?.querySelector('[data-testid="scheme-delete"]');
+      btn?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await sleep(1500);
+    const leftInstanceFiles = [...files.keys()].filter((k) => k.includes('/instances/'));
+    check(
+      '删除方案后远端 schemes.json 不再含该方案（回到删除前的 2 条）',
+      remoteSchemes.length === 2 && !remoteSchemes.some((s) => s.name === '冒烟新方案'),
+      `${remoteSchemes.length} 条`,
+    );
+    check(
+      '删除方案时同步清理数据仓里的实例图文件',
+      instanceDeletes.length === deletesBefore + 1 && leftInstanceFiles.length === 0,
+      `DELETE=${instanceDeletes.length - deletesBefore} 剩余实例文件=${leftInstanceFiles.length}`,
+    );
+    await shot(page, '04c-scheme-list-after-delete.png');
+
     // ---------------------------------------------------------------- 七
     console.log('\n【七】并排对比（新式预览）');
     const boxes = await page.$$('[data-testid="scheme-checkbox"]');

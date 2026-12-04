@@ -168,4 +168,48 @@ describe('我的方案页（新增入口 + 色条缩略图）', () => {
     fireEvent.click(compareBtn);
     expect(screen.getByTestId('compare-stub')).toBeTruthy();
   });
+
+  it('删除方案时先更新 schemes.json，再清理数据仓里的实例图文件', async () => {
+    const calls: { method: string; url: string }[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const u = String(url);
+      calls.push({ method, url: u });
+      if (u.includes('/contents/data/schemes.json')) {
+        if (method === 'PUT') return okJson({ content: { sha: 'sha_new' } });
+        return okJson({
+          sha: 'sha_remote_1',
+          content: b64utf8(JSON.stringify(V2_SCHEMES)),
+          encoding: 'base64',
+        });
+      }
+      if (u.includes('/contents/data/instances/')) {
+        if (method === 'DELETE') return okJson({});
+        return okJson({ sha: 'file_sha_1', content: '', encoding: 'base64' });
+      }
+      return okJson({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    renderList();
+    await waitFor(() => expect(screen.getAllByTestId('scheme-card')).toHaveLength(2));
+
+    fireEvent.click(screen.getAllByTestId('scheme-delete')[0]);
+
+    await waitFor(() => {
+      const deletes = calls.filter((c) => c.method === 'DELETE');
+      expect(deletes).toHaveLength(2);
+      expect(deletes[0].url).toContain('data/instances/scheme_a/1.jpg');
+      expect(deletes[1].url).toContain('data/instances/scheme_a/2.jpg');
+    });
+
+    // 顺序：先 PUT schemes.json，再删实例图（反了会出现「方案还在、图已删」）
+    const putIdx = calls.findIndex(
+      (c) => c.method === 'PUT' && c.url.includes('/contents/data/schemes.json'),
+    );
+    const delIdx = calls.findIndex((c) => c.method === 'DELETE');
+    expect(putIdx).toBeGreaterThanOrEqual(0);
+    expect(putIdx).toBeLessThan(delIdx);
+  });
 });
