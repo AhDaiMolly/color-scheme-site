@@ -17,7 +17,7 @@
  *    只要在线就优先拿新版本 —— 叠加上 gh-pages CDN 的 10 分钟缓存，
  *    最坏 10 分钟内一定能自愈。
  */
-const CACHE_NAME = 'color-scheme-v9';
+const CACHE_NAME = 'color-scheme-v10';
 const BASE = '/color-scheme-site/';
 const VERSION_MESSAGE = 'color-scheme:update';
 
@@ -28,6 +28,7 @@ const PRECACHE_URLS = [
   BASE + 'icons/icon-180x180.png',
   BASE + 'icons/icon-192x192.png',
   BASE + 'icons/icon-512x512.png',
+  BASE + 'icons/icon-512x512-maskable.png',
 ];
 
 self.addEventListener('install', (event) => {
