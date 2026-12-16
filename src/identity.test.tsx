@@ -65,13 +65,13 @@ describe('应用身份：名称 = 色彩（AC-N1）', () => {
 });
 
 describe('版本号与缓存版本（发布可核对）', () => {
-  it('version.ts 对外暴露 v12 / 3.2.0', () => {
-    expect(APP_VERSION).toBe('v12');
-    expect(APP_VERSION_LABEL).toBe('3.2.0');
+  it('version.ts 对外暴露 v13 / 3.3.0', () => {
+    expect(APP_VERSION).toBe('v13');
+    expect(APP_VERSION_LABEL).toBe('3.3.0');
   });
 
-  it('sw.js 的 CACHE_NAME 为 color-scheme-v12', () => {
+  it('sw.js 的 CACHE_NAME 为 color-scheme-v13', () => {
     const sw = read('public/sw.js');
-    expect(sw).toMatch(/CACHE_NAME\s*=\s*'color-scheme-v12'/);
+    expect(sw).toMatch(/CACHE_NAME\s*=\s*'color-scheme-v13'/);
   });
 });

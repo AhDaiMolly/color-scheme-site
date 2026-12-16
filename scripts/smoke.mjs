@@ -537,7 +537,7 @@ async function main() {
     // ---------------------------------------------------------------- 二
     console.log('\n【二】色彩库');
     const cardCount = await page.$$eval('[data-testid^="color-card-"]', (els) => els.length);
-    check('色彩库渲染 100+ 色卡', cardCount >= 100, `实际 ${cardCount} 张`);
+    check('色彩库渲染 200 色卡（v13 扩充后）', cardCount === 200, `实际 ${cardCount} 张`);
     const totalText = await page.$eval('[data-testid="color-total"]', (el) => el.textContent || '');
     check('显示色卡总数', /共\s*\d+\s*色/.test(totalText), totalText.trim());
 
@@ -574,13 +574,55 @@ async function main() {
       els.map((e) => e.getAttribute('data-testid').replace('color-card-', '')),
     );
     check('名称片段搜索过滤（樱）', cherryIds.length > 0, `命中 ${cherryIds.length} 张`);
+
+    // v13 验收：用户点名的 #FC3B7F 能按 HEX 搜到，且是唯一命中
+    await setInput(page, '[data-testid="color-search-input"]', '#FC3B7F');
+    await sleep(250);
+    const fcIds = await page.$$eval('[data-testid^="color-card-"]', (els) =>
+      els.map((e) => e.getAttribute('data-testid').replace('color-card-', '')),
+    );
+    check(
+      '#FC3B7F 可搜到且唯一命中（color_111 玫粉）',
+      fcIds.length === 1 && fcIds[0] === 'color_111',
+      `命中 ${fcIds.join(',') || '无'}`,
+    );
+    await dispatchClick(page, '[data-testid="color-card-color_111"]');
+    await page.waitForSelector('[data-testid="color-detail-overlay"]');
+    const fcDetail = await page.evaluate(() => {
+      const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+      return {
+        hex: el('color-detail-hex')?.textContent?.trim(),
+        name: el('color-detail-name')?.textContent?.trim(),
+      };
+    });
+    check('#FC3B7F 大图 HEX 正确', fcDetail.hex === '#FC3B7F', `${fcDetail.name} ${fcDetail.hex}`);
+    await page.$eval('[data-testid="color-detail-overlay"]', (el) =>
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+    );
+    await sleep(200);
+
     await setInput(page, '[data-testid="color-search-input"]', '');
     await sleep(250);
 
     await dispatchClick(page, '[data-testid="hue-pink"]');
     await sleep(250);
-    const pinkCount = await page.$$eval('[data-testid^="color-card-"]', (els) => els.length);
-    check('按色相筛选（粉）', pinkCount > 0 && pinkCount < cardCount, `粉色 ${pinkCount} / 全部 ${cardCount}`);
+    const pinkIds = await page.$$eval('[data-testid^="color-card-"]', (els) =>
+      els.map((e) => e.getAttribute('data-testid').replace('color-card-', '')),
+    );
+    check('按色相筛选（粉）', pinkIds.length > 0 && pinkIds.length < cardCount, `粉色 ${pinkIds.length} / 全部 ${cardCount}`);
+    check('粉组筛选包含新增色 玫粉（color_111）', pinkIds.includes('color_111'), `命中 ${pinkIds.length} 张`);
+    // v13 验收：明度维度归组正确（玫粉 = pink/medium）
+    await dispatchClick(page, '[data-testid="lightness-medium"]');
+    await sleep(250);
+    const pinkMediumIds = await page.$$eval('[data-testid^="color-card-"]', (els) =>
+      els.map((e) => e.getAttribute('data-testid').replace('color-card-', '')),
+    );
+    check(
+      '粉 + 中明度筛选包含 玫粉（color_111 归组正确）',
+      pinkMediumIds.includes('color_111'),
+      `粉+中 ${pinkMediumIds.length} 张`,
+    );
+    await dispatchClick(page, '[data-testid="lightness-all"]');
     await dispatchClick(page, '[data-testid="hue-all"]');
     await dispatchClick(page, '[data-testid="lightness-dark"]');
     await sleep(250);
@@ -617,7 +659,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v12（3.2.0）', /v12/.test(settingsInfo.version) && /3\.2\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v13（3.3.0）', /v13/.test(settingsInfo.version) && /3\.3\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -794,6 +836,20 @@ async function main() {
     }
     const stillOpen = await has(page, '[data-testid="color-picker-overlay"]');
     check('要求 2：多选时面板不自动关闭（可连续点选多个色块）', stillOpen, stillOpen ? '仍打开' : '已关闭');
+
+    // v13 验收：新增色 玫粉(color_111) 能在选色面板被多选加入（点选 → 取消，不影响后续 3 色流程）
+    await dispatchClick(page, '[data-testid="color-card-color_111"]');
+    await sleep(250);
+    const fcPressed = await page.evaluate(() =>
+      document.querySelector('[data-testid="color-card-color_111"]')?.getAttribute('aria-pressed'),
+    );
+    check('新增色 玫粉(color_111) 可多选加入方案', fcPressed === 'true', `aria-pressed=${fcPressed}`);
+    await dispatchClick(page, '[data-testid="color-card-color_111"]');
+    await sleep(250);
+    const fcUnpressed = await page.evaluate(() =>
+      document.querySelector('[data-testid="color-card-color_111"]')?.getAttribute('aria-pressed'),
+    );
+    check('再点一次取消 玫粉(color_111)（多选可回退）', fcUnpressed === 'false', `aria-pressed=${fcUnpressed}`);
     const pickerFooter = await page.$eval('[data-testid="color-picker-footer"]', (el) => el.textContent || '');
     check(
       '要求 2：底栏显示「已选 3 / 5 个色块，第 1 个为主色」',
@@ -1270,7 +1326,7 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v12', cacheName === 'color-scheme-v12', cacheName);
+    check('SW 缓存版本递增为 v13', cacheName === 'color-scheme-v13', cacheName);
     // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
     // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
     // 但仍然全局确认没有引入这类不兼容写法）

@@ -16,8 +16,8 @@ import type { ColorItem } from '../types';
 const colors = colorsRaw as ColorItem[];
 
 describe('色彩库数据完整性（AC-C1）', () => {
-  it('预置色卡数量 ≥ 100', () => {
-    expect(colors.length).toBeGreaterThanOrEqual(100);
+  it('预置色卡数量 = 200（v13 扩充后锁定，防增减未同步）', () => {
+    expect(colors.length).toBe(200);
   });
 
   it('所有色卡字段完整、HEX 为 6 位大写且不含 #', () => {
@@ -46,6 +46,28 @@ describe('色彩库数据完整性（AC-C1）', () => {
     expect(new Set(hexes).size).toBe(hexes.length);
   });
 
+  it('HEX 唯一（防重复事故：新增色必须全库唯一）', () => {
+    const seen = new Map<string, string[]>();
+    for (const c of colors) {
+      const list = seen.get(c.hex) ?? [];
+      list.push(`${c.id}/${c.name}`);
+      seen.set(c.hex, list);
+    }
+    const duplicated = [...seen.entries()].filter(([, list]) => list.length > 1);
+    expect(duplicated).toEqual([]);
+  });
+
+  it('名称不重复（重名会让搜索结果无法区分命中了哪一色）', () => {
+    const names = colors.map((c) => c.name);
+    const dupes = names.filter((n, i) => names.indexOf(n) !== i);
+    expect([...new Set(dupes)]).toEqual([]);
+  });
+
+  it('colorId 连续且顺延（color_001 ~ color_200，无跳号无冲突）', () => {
+    const expected = Array.from({ length: colors.length }, (_, i) => `color_${String(i + 1).padStart(3, '0')}`);
+    expect(colors.map((c) => c.id)).toEqual(expected);
+  });
+
   it('编号与架构方案 §3.2 数据契约一致（color_001=樱花粉、color_002=桃红）', () => {
     const c1 = colors.find((c) => c.id === 'color_001')!;
     const c2 = colors.find((c) => c.id === 'color_002')!;
@@ -69,6 +91,35 @@ describe('色彩库数据完整性（AC-C1）', () => {
       expect(colors.filter((c) => c.hueGroup === g).length).toBeGreaterThan(0);
     }
     expect(colors.filter((c) => c.hueGroup === 'brown').length).toBe(0);
+  });
+
+  it('#FC3B7F 已收录，分组由算法得出（pink / medium）', () => {
+    const target = colors.filter((c) => c.hex === 'FC3B7F');
+    expect(target).toHaveLength(1);
+    const c = target[0];
+    expect(c.id).toBe('color_111');
+    expect(c.name).toBe('玫粉');
+    expect(c.isCustom).toBe(false);
+    expect(c.hueGroup).toBe(deriveHueGroup('FC3B7F'));
+    expect(c.lightnessGroup).toBe(deriveLightnessGroup('FC3B7F'));
+    expect(c.hueGroup).toBe('pink');
+    expect(c.lightnessGroup).toBe('medium');
+  });
+
+  it('色相×明度 每个算法可达格子都 ≥ 3 色（v13 补洞验收）', () => {
+    // neutral/medium 属算法不可达组合（neutral 只由 l<0.2 或 l>0.93 或 l<0.18 的彩色产生），
+    // 因此它不是数据空洞，而是结构上不存在，单独排除。
+    const HUES = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'gray', 'neutral'];
+    const LIGHTS = ['light', 'medium', 'dark'];
+    const sparse: string[] = [];
+    for (const h of HUES) {
+      for (const l of LIGHTS) {
+        if (h === 'neutral' && l === 'medium') continue;
+        const n = colors.filter((c) => c.hueGroup === h && c.lightnessGroup === l).length;
+        if (n < 3) sparse.push(`${h}/${l}=${n}`);
+      }
+    }
+    expect(sparse).toEqual([]);
   });
 });
 
