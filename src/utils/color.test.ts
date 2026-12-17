@@ -3,12 +3,16 @@ import {
   normalizeHex,
   expandHex,
   hexToHsl,
+  hslToHex,
   deriveHueGroup,
   deriveLightnessGroup,
   filterColors,
   resolveColorItems,
   readableTextOn,
   buildColorMap,
+  weightedDistance,
+  isHexQuery,
+  nearestColors,
 } from '../utils/color';
 import colorsRaw from '../data/colors.json';
 import type { ColorItem } from '../types';
@@ -16,8 +20,8 @@ import type { ColorItem } from '../types';
 const colors = colorsRaw as ColorItem[];
 
 describe('色彩库数据完整性（AC-C1）', () => {
-  it('预置色卡数量 = 200（v13 扩充后锁定，防增减未同步）', () => {
-    expect(colors.length).toBe(200);
+  it('预置色卡数量 = 350（v14 第二轮加密扩充后锁定，防增减未同步）', () => {
+    expect(colors.length).toBe(350);
   });
 
   it('所有色卡字段完整、HEX 为 6 位大写且不含 #', () => {
@@ -63,9 +67,11 @@ describe('色彩库数据完整性（AC-C1）', () => {
     expect([...new Set(dupes)]).toEqual([]);
   });
 
-  it('colorId 连续且顺延（color_001 ~ color_200，无跳号无冲突）', () => {
+  it('colorId 连续且顺延（color_001 ~ color_350，无跳号无冲突）', () => {
     const expected = Array.from({ length: colors.length }, (_, i) => `color_${String(i + 1).padStart(3, '0')}`);
     expect(colors.map((c) => c.id)).toEqual(expected);
+    expect(colors[0].id).toBe('color_001');
+    expect(colors[colors.length - 1].id).toBe('color_350');
   });
 
   it('编号与架构方案 §3.2 数据契约一致（color_001=樱花粉、color_002=桃红）', () => {
@@ -120,6 +126,125 @@ describe('色彩库数据完整性（AC-C1）', () => {
       }
     }
     expect(sparse).toEqual([]);
+  });
+});
+
+/**
+ * v14 · 第二轮加密扩充的验收断言。
+ * 颗粒度口径与 scripts/analyze-density.mjs 完全一致（同一个网格、同一个距离函数）。
+ */
+describe('v14 扩充验收：#FEF1CF 与感知密度覆盖率', () => {
+  it('#FEF1CF 已收录（color_201 / 浅奶油），与既有浅色系名称不混淆', () => {
+    const target = colors.filter((c) => c.hex === 'FEF1CF');
+    expect(target).toHaveLength(1);
+    const c = target[0];
+    expect(c.id).toBe('color_201');
+    expect(c.name).toBe('浅奶油');
+    expect(c.isCustom).toBe(false);
+    // 分组由 color.ts 同一算法算出
+    expect(c.hueGroup).toBe(deriveHueGroup('FEF1CF'));
+    expect(c.lightnessGroup).toBe(deriveLightnessGroup('FEF1CF'));
+    // 与既有浅色系名称区分（米白 F5F5DC / 玉米丝 FFF8DC / 杏仁黄 FFEBCD）
+    for (const old of ['米白', '玉米丝', '杏仁黄']) {
+      expect(colors.filter((x) => x.name === old)).toHaveLength(1);
+    }
+    expect(c.name).not.toBe('米白');
+  });
+
+  it('网格点覆盖率 ≥ 95%（840 点，阈值 15，与排查脚本同一口径）', () => {
+    const HUES = Array.from({ length: 30 }, (_, i) => i * 12);
+    const SATS = [0.18, 0.4, 0.65, 0.9];
+    const LIGHTS = [0.12, 0.25, 0.4, 0.55, 0.7, 0.82, 0.92];
+    const THRESHOLD = 15;
+    let total = 0;
+    let covered = 0;
+    let max = 0;
+    for (const h of HUES) {
+      for (const s of SATS) {
+        for (const l of LIGHTS) {
+          const hex = hslToHex(h, s, l).slice(1);
+          let best = Infinity;
+          for (const c of colors) {
+            const d = weightedDistance(hex, c.hex);
+            if (d < best) best = d;
+          }
+          total += 1;
+          if (best <= THRESHOLD) covered += 1;
+          if (best > max) max = best;
+        }
+      }
+    }
+    expect(total).toBe(840);
+    const coverage = covered / total;
+    expect(coverage).toBeGreaterThanOrEqual(0.95);
+    // 最大最近距离也应落在阈值附近（不能靠少量极密色块刷覆盖率）
+    expect(max).toBeLessThanOrEqual(20);
+  });
+
+  it('浅色 / 奶油区（L ≥ 0.82）网格点几乎无缺口', () => {
+    const HUES = Array.from({ length: 30 }, (_, i) => i * 12);
+    const SATS = [0.18, 0.4, 0.65, 0.9];
+    const LIGHTS = [0.82, 0.92];
+    let total = 0;
+    let covered = 0;
+    for (const h of HUES) {
+      for (const s of SATS) {
+        for (const l of LIGHTS) {
+          const hex = hslToHex(h, s, l).slice(1);
+          let best = Infinity;
+          for (const c of colors) {
+            const d = weightedDistance(hex, c.hex);
+            if (d < best) best = d;
+          }
+          total += 1;
+          if (best <= 15) covered += 1;
+        }
+      }
+    }
+    expect(covered / total).toBeGreaterThanOrEqual(0.9);
+  });
+});
+
+describe('v14 · HEX 相近色兜底的距离口径', () => {
+  it('weightedDistance = 0.299/0.587/0.114 加权欧氏距离', () => {
+    expect(weightedDistance('FFFFFF', 'FFFFFF')).toBe(0);
+    // 纯黑→纯白：sqrt(0.299+0.587+0.114) * 255 ≈ 255
+    expect(weightedDistance('000000', 'FFFFFF')).toBeCloseTo(255, 5);
+    // 纯黑→纯红：sqrt(0.299)*255
+    expect(weightedDistance('000000', 'FF0000')).toBeCloseTo(255 * Math.sqrt(0.299), 5);
+    expect(weightedDistance('000000', '00FF00')).toBeCloseTo(255 * Math.sqrt(0.587), 5);
+    expect(weightedDistance('000000', '0000FF')).toBeCloseTo(255 * Math.sqrt(0.114), 5);
+    // 非法 HEX → Infinity
+    expect(weightedDistance('ZZZZZZ', 'FFFFFF')).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('isHexQuery 只认 6 位 HEX（带不带 # 都识别）', () => {
+    expect(isHexQuery('#FEF1CF')).toBe(true);
+    expect(isHexQuery('FEF1CF')).toBe(true);
+    expect(isHexQuery('fef1cf')).toBe(true);
+    expect(isHexQuery(' #FEF1CF ')).toBe(true);
+    expect(isHexQuery('FFF')).toBe(false); // 3 位短 HEX 不参与兜底
+    expect(isHexQuery('樱花粉')).toBe(false);
+    expect(isHexQuery('12345')).toBe(false);
+  });
+
+  it('nearestColors 按加权距离升序返回 Top N', () => {
+    const near = nearestColors(colors, '123456', 5);
+    expect(near).toHaveLength(5);
+    for (let i = 1; i < near.length; i += 1) {
+      expect(near[i].distance).toBeGreaterThanOrEqual(near[i - 1].distance);
+    }
+    // #123456 是冷调深蓝灰，最近的应是蓝/青系
+    const hue = near[0].color.hueGroup;
+    expect(['blue', 'cyan', 'gray', 'neutral']).toContain(hue);
+    // 非法输入 → 空数组
+    expect(nearestColors(colors, 'nope', 5)).toEqual([]);
+  });
+
+  it('nearestColors 对 #FEF1CF 的最近邻就是它自己（距离 0）', () => {
+    const near = nearestColors(colors, 'FEF1CF', 5);
+    expect(near[0].color.hex).toBe('FEF1CF');
+    expect(near[0].distance).toBe(0);
   });
 });
 

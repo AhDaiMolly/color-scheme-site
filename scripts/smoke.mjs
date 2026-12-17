@@ -4,7 +4,7 @@
  * 覆盖：
  *  一 身份与导航（title/apple-title=色彩、三个纯文字页签、无 emoji）
  *  二 色彩库（色卡 / 大图 HEX / 复制 / 搜索 / 筛选）
- *  三 设置页（配置保存 / 连接测试 / 版本 v12 / 无渲染引擎项 / iOS 换图标提示）
+ *  三 设置页（配置保存 / 连接测试 / 版本 v14 / 无渲染引擎项 / iOS 换图标提示）
  *  四 我的方案（色块一行平铺 / 名称在色条下方 / 无更新时间与实例数 / 左滑露出三按钮）
  *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / 辅色 25vw 左移 20vw / 拖拽调序 / 保存后自动跳回列表）
  *  v12 专项（对照 iPhone 真机反馈 7 条）：
@@ -17,7 +17,7 @@
  *    7 左滑操作按钮低饱和粉
  *  六 列表回读（新方案色条顺序）
  *  七 并排对比已下线（无入口 / 无路由）+ 搜索三口径（方案名模糊 / 色彩名模糊 / HEX 精准）
- *  八 PWA（manifest/title/图标像素/SW v12）
+ *  八 PWA（manifest/title/图标像素/SW v14）
  *  九 安全（令牌只发 api.github.com、不外发、不进 URL）
  *
  * 用法：
@@ -537,7 +537,7 @@ async function main() {
     // ---------------------------------------------------------------- 二
     console.log('\n【二】色彩库');
     const cardCount = await page.$$eval('[data-testid^="color-card-"]', (els) => els.length);
-    check('色彩库渲染 200 色卡（v13 扩充后）', cardCount === 200, `实际 ${cardCount} 张`);
+    check('色彩库渲染 350 色卡（v14 第二轮加密扩充后）', cardCount === 350, `实际 ${cardCount} 张`);
     const totalText = await page.$eval('[data-testid="color-total"]', (el) => el.textContent || '');
     check('显示色卡总数', /共\s*\d+\s*色/.test(totalText), totalText.trim());
 
@@ -601,8 +601,87 @@ async function main() {
     );
     await sleep(200);
 
+    // ── v14 专项 1：用户点名的 #FEF1CF 能按 HEX 精确搜到（color_201 浅奶油）
+    await setInput(page, '[data-testid="color-search-input"]', '#FEF1CF');
+    await sleep(250);
+    const fefIds = await page.$$eval('[data-testid^="color-card-"]', (els) =>
+      els.map((e) => e.getAttribute('data-testid').replace('color-card-', '')),
+    );
+    check(
+      '#FEF1CF 精确命中且唯一（color_201 浅奶油）',
+      fefIds.length === 1 && fefIds[0] === 'color_201',
+      `命中 ${fefIds.join(',') || '无'}`,
+    );
+    check(
+      '#FEF1CF 精确命中时不出现「相近色兜底」面板',
+      !(await has(page, '[data-testid="color-near-fallback"]')),
+    );
+    await dispatchClick(page, '[data-testid="color-card-color_201"]');
+    await page.waitForSelector('[data-testid="color-detail-overlay"]');
+    const fefDetail = await page.evaluate(() => {
+      const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+      return {
+        hex: el('color-detail-hex')?.textContent?.trim(),
+        name: el('color-detail-name')?.textContent?.trim(),
+      };
+    });
+    check('#FEF1CF 大图 HEX 正确', fefDetail.hex === '#FEF1CF', `${fefDetail.name} ${fefDetail.hex}`);
+    await page.$eval('[data-testid="color-detail-overlay"]', (el) =>
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+    );
+    await sleep(200);
+
+    // ── v14 专项 2：输入全库不存在的 6 位 HEX → 出现「最接近的颜色」Top 5
+    await setInput(page, '[data-testid="color-search-input"]', '#123456');
+    await sleep(250);
+    const nearState = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="color-near-fallback"]');
+      const hint = document.querySelector('[data-testid="color-near-hint"]')?.textContent?.trim() || '';
+      const query = document.querySelector('[data-testid="color-near-query"]')?.textContent?.trim() || '';
+      const items = Array.from(document.querySelectorAll('[data-testid^="color-near-item-"]'));
+      const dists = items.map((el) => {
+        const id = el.getAttribute('data-testid').replace('color-near-item-', '');
+        const t = document.querySelector(`[data-testid="color-near-distance-${id}"]`)?.textContent || '';
+        return Number((/([\d.]+)/.exec(t) || [])[1]);
+      });
+      return {
+        hasPanel: !!panel,
+        hint,
+        query,
+        count: items.length,
+        dists,
+        hexes: items.map((el) => {
+          const card = el.querySelector('[data-testid^="color-card-"]');
+          return card?.getAttribute('title') || '';
+        }),
+      };
+    });
+    check('v14：输入不存在的 6 位 HEX 时出现「最接近的颜色」兜底面板', nearState.hasPanel, nearState.hint);
+    check(
+      'v14：兜底提示文案为「没有该色号，以下是最接近的颜色」',
+      nearState.hint.includes('没有该色号') && nearState.hint.includes('以下是最接近的颜色'),
+      nearState.hint,
+    );
+    check('v14：兜底展示 Top 5 色卡', nearState.count === 5, `实际 ${nearState.count} 张`);
+    check(
+      'v14：兜底按 RGB 加权距离升序排列',
+      nearState.dists.every((d, i) => i === 0 || d >= nearState.dists[i - 1]),
+      nearState.dists.join(' ≤ '),
+    );
+    check(
+      'v14：兜底展示的是库内真实存在的颜色',
+      nearState.hexes.every((t) => /#[0-9A-F]{6}$/.test(t)),
+      nearState.hexes.join(' | '),
+    );
+    await shot(page, 'v14-near-fallback.png');
+
     await setInput(page, '[data-testid="color-search-input"]', '');
     await sleep(250);
+    check(
+      'v14：清空搜索后兜底面板消失、网格恢复',
+      !(await has(page, '[data-testid="color-near-fallback"]')) &&
+        (await has(page, '[data-testid="color-grid"]')),
+    );
 
     await dispatchClick(page, '[data-testid="hue-pink"]');
     await sleep(250);
@@ -659,7 +738,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v13（3.3.0）', /v13/.test(settingsInfo.version) && /3\.3\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v14（3.4.0）', /v14/.test(settingsInfo.version) && /3\.4\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -1326,7 +1405,7 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v13', cacheName === 'color-scheme-v13', cacheName);
+    check('SW 缓存版本递增为 v14', cacheName === 'color-scheme-v14', cacheName);
     // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
     // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
     // 但仍然全局确认没有引入这类不兼容写法）

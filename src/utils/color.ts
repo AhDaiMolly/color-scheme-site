@@ -122,6 +122,56 @@ export function hslToHex(h: number, s: number, l: number): string {
 }
 
 /**
+ * RGB 加权欧氏距离（感知加权：绿 0.587 > 红 0.299 > 蓝 0.114）。
+ *
+ * 这是 v14 起「感知密度排查」与「HEX 相近色兜底」共用的唯一距离口径：
+ *  - scripts/analyze-density.mjs  用网格点→最近库内色的距离，判定感知缺口；
+ *  - nearestColors()                → 搜索无精确命中时排出「最接近的颜色」。
+ * 两边用同一个函数，避免排查结论与产品行为对不上。
+ */
+export function weightedDistance(hexA: string, hexB: string): number {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return Number.POSITIVE_INFINITY;
+  return weightedDistanceRgb(a, b);
+}
+
+/** 同上，但直接吃 RGB 三元组（排查脚本内部大量用 RGB 数组，避免 hex 往返） */
+export function weightedDistanceRgb(
+  a: { r: number; g: number; b: number },
+  b: { r: number; g: number; b: number },
+): number {
+  const dr = a.r - b.r;
+  const dg = a.g - b.g;
+  const db = a.b - b.b;
+  return Math.sqrt(0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db);
+}
+
+/**
+ * 判断输入是否是一个「6 位 HEX 色号」（带不带 # 都识别）。
+ * 只认 6 位：3 位短 HEX（#FFF）不参与兜底，避免和片段搜索混淆。
+ */
+export function isHexQuery(input: string): boolean {
+  return /^[0-9A-F]{6}$/.test(normalizeHex(input));
+}
+
+/**
+ * 找出离目标 HEX 最近的 n 个颜色（按加权距离升序）。
+ * 输入非法时返回空数组。
+ */
+export function nearestColors(
+  colors: ColorItem[],
+  hex: string,
+  n = 5,
+): { color: ColorItem; distance: number }[] {
+  if (!hexToRgb(hex)) return [];
+  return colors
+    .map((color) => ({ color, distance: weightedDistance(hex, color.hex) }))
+    .sort((a, b) => a.distance - b.distance || a.color.id.localeCompare(b.color.id))
+    .slice(0, n);
+}
+
+/**
  * v12：在给定底色上使用「低饱和度」文字色（替代纯黑 / 纯白）。
  * - 保留一点点主色色相（饱和度 10~14%），观感是雾蒙蒙的灰调而不是纯灰；
  * - 底色亮 → 深色档，底色暗 → 浅色档，按 WCAG 相对亮度 0.18 分档；

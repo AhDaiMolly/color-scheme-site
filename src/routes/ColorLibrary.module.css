@@ -33,3 +33,51 @@
 .list {
   display: block;
 }
+
+/* ── v14 · HEX 相近色兜底面板 ───────────────────────────── */
+.near {
+  padding: 12px 12px 16px;
+  border-radius: 12px;
+  background: #FFF8EC;
+  border: 1px solid #F2E2C6;
+}
+
+.nearHint {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #6B4E14;
+}
+
+.nearMeta {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #9A8656;
+}
+
+.nearMeta code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #6B4E14;
+}
+
+.nearScope {
+  margin-left: 4px;
+}
+
+.nearGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
+
+.nearItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nearDistance {
+  font-size: 11px;
+  color: #A79668;
+  text-align: center;
+}

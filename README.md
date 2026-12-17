@@ -2,7 +2,7 @@
 
 个人缝纫配色辅助工具。纯静态前端 + GitHub Pages 托管 + GitHub 私有数据仓同步，零服务器、零成本、单用户。
 
-- 三个功能块：**色彩库**（110 个预置 HEX 色，色卡网格 / 筛选 / 搜索 / 大图复制 HEX）/ **我的方案**（2~5 个色块的有序组合，主色全屏铺底 + 辅色右侧小方块预览，可挂多张方案实例图）/ **设置**（GitHub 私有数据仓接入）
+- 三个功能块：**色彩库**（350 个预置 HEX 色，色卡网格 / 筛选 / 搜索 / 大图复制 HEX）/ **我的方案**（2~5 个色块的有序组合，主色全屏铺底 + 辅色右侧小方块预览，可挂多张方案实例图）/ **设置**（GitHub 私有数据仓接入）
 - 数据存放于你自己的 **GitHub 私有仓**（`data/schemes.json` + `data/instances/`），通过 Contents API 读写
 - **令牌只存在浏览器 localStorage**，不进代码库、不进构建产物、不进日志
 - 支持 **iOS 添加到主屏幕**（名称「色彩」，粉色主题）
@@ -94,7 +94,7 @@ node scripts/verify-groups.mjs
 
 1. 身份：`<title>` / `apple-mobile-web-app-title` / manifest = 「色彩」；
 2. 底部导航只有三个页签（色彩库 / 我的方案 / 设置），**不存在**样式库；
-3. 色彩库：110 张色卡、大图 HEX、复制按钮、HEX/名称搜索、色相与明度筛选；
+3. 色彩库：350 张色卡、大图 HEX、复制按钮、HEX/名称搜索、色相与明度筛选；
 4. 新增方案：选 3 个色块 → 预览主色铺底 + 右侧辅色小方块 + 编号标注 → 保存 → 列表缩略图为顺序色条；
 5. 实例图：上传图片成功、缩略图可看大图；
 6. 设置页：保存配置、令牌只落 localStorage、测试连接、立即同步（Contents API GET/PUT 带 Authorization）、降级读本地缓存且**不发起 PUT**；
@@ -159,7 +159,7 @@ color-scheme-site/
 │   ├── sw.js                   # Service Worker
 │   └── icons/                  # 原创图标 180/192/512/512-maskable
 ├── scripts/
-│   ├── gen-colors.mjs          # 色彩库数据生成脚本（可复现 110 条色卡，分组由算法生成）
+│   ├── gen-colors.mjs          # 色彩库数据生成脚本（可复现 350 条色卡，分组由算法生成）
 │   ├── verify-groups.mjs       # 分组口径核对：独立复算 colors.json 全部分组
 │   ├── check-token-leak.sh     # 令牌泄漏闸门（CI 与本地共用）
 │   ├── smoke.mjs               # 真实浏览器端到端冒烟
@@ -181,11 +181,12 @@ color-scheme-site/
 
 ## 十、色卡数据与分组口径
 
-`src/data/colors.json` 的 **110 条色卡的 `hueGroup` / `lightnessGroup` 字段由算法生成，不允许手工维护**：
+`src/data/colors.json` 的 **350 条色卡的 `hueGroup` / `lightnessGroup` 字段由算法生成，不允许手工维护**：
 
 - 唯一口径是 `src/utils/color.ts` 里的 `deriveHueGroup` / `deriveLightnessGroup`（HEX → HSL 后按阈值分箱）。
 - 重新生成：`node scripts/gen-colors.mjs`（Node ≥ 22.18）。脚本直接 `import` `src/utils/color.ts`，因此生成结果与运行时算法**逐条一致**；写盘前会自检 HEX 唯一性，重复即报错退出。
-- 核对：`node scripts/verify-groups.mjs` —— 独立复算全部 110 条并打印抽样表，输出 `mismatches = 0` 才算通过。单测 `src/utils/color.test.ts` 里也有一条「全量色卡分组与算法逐条一致」的防回归断言。
+- 核对：`node scripts/gen-colors.mjs` —— 从 MASTER 名单重新生成 `src/data/colors.json`（分组由 `src/utils/color.ts` 同一算法算出，HEX/名称重复会直接抛错）。单测 `src/utils/color.test.ts` 里有一条「全量色卡分组与算法逐条一致」的防回归断言。
+- 感知密度：`node scripts/analyze-density.mjs --threshold 18` —— 在 HSL 网格上算每个采样点到最近库内色的加权距离，输出缺口热区与覆盖率（与产品内「HEX 相近色兜底」同一距离口径）。
 
 当前分组分布（算法口径）：
 
