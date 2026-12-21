@@ -56,16 +56,12 @@ def main():
     final_tree = r['sha']
     print(f'Tree: {final_tree}')
 
-    msg = ('chore: 发布 v11「色彩」— 图标重绘 + 方案流程 10 条界面改造\n\n'
-           '- 新图标：浅米色底 + 不规则彩色方块叠加（180/192/512/maskable）\n'
-           '- 新增方案支持多选色块（2~5，按点选顺序，第 1 个为主色）\n'
-           '- 方案预览全屏铺满，标注只留 HEX + 色彩名称\n'
-           '- 辅色块去白边、右侧竖向无缝排列、边长 25vw\n'
-           '- 下线并排对比功能\n'
-           '- 我的方案：色块一行平铺、名称在下方、按钮左滑露出、去更新时间/实例数\n'
-           '- 我的方案搜索：方案名/色彩名模糊，HEX 精准\n'
-           '- 页签改纯文字；新增方案名称默认置空（空名兜底「未命名方案」）\n'
-           '- SW CACHE_NAME v11，APP_VERSION v11（3.1.0）')
+    msg = ('chore: 发布 v16「色彩」— 方案预览改版：主色铺底 + 英文主视觉 + 圆圈/圆环装饰\n\n'
+           '- 预览构图推翻 v15 几何形状，改为三元素：主色铺底 / 第二比例色承载英文 / 其余色作圆圈圆环\n'
+           '- 英文主视觉：CHROMA + A STUDY IN COLOR，系统字体栈，字号随第二色份额缩放\n'
+           '- 装饰元素：直径 ∝ √份额，从右上角沿对角线向左下收拢，离边 ≥12px、互不重叠\n'
+           '- 标注保留 HEX + 名称（无底衬、低饱和文字），主色色条加中性描边保证可见\n'
+           '- SW CACHE_NAME v16，APP_VERSION v16（3.6.0）')
     commit = api('POST', '/git/commits', {'message': msg, 'tree': final_tree,
                                           'parents': [parent] if parent else []})
     new_sha = commit['sha']

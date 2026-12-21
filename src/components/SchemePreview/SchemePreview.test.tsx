@@ -1,8 +1,18 @@
+/**
+ * v16 · 方案预览组件测试
+ *
+ * 校验用户 2026-12-21 定的三元素结构：
+ *  - 主色铺底（容器背景 = 第 1 个色块）
+ *  - 第二比例色承载英文（SVG <text>，主词 + 说明行）
+ *  - 其余比例色 = 圆圈 / 圆环（SVG <circle>，直径按份额递减）
+ * 以及标注（HEX + 名称）保留、无底衬、低饱和文字色。
+ */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import SchemePreview from './index';
 import { mutedTextOn } from '../../utils/color';
-import { getProportions, estimateLabelSize } from '../../utils/proportion';
+import { getProportions } from '../../utils/proportion';
+import { POSTER_SUBTITLE, POSTER_WORD } from '../../utils/poster';
 import colorsRaw from '../../data/colors.json';
 import type { ColorItem } from '../../types';
 
@@ -42,208 +52,162 @@ function pick(...ids: string[]): ColorItem[] {
   return ids.map((id) => colors.find((c) => c.id === id)!);
 }
 
-/** 从 SVG 元素上量出真实面积（px²） */
-function areaOf(el: Element): number {
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'rect') {
-    const w = Number(el.getAttribute('width'));
-    const h = Number(el.getAttribute('height'));
-    return w * h;
-  }
-  if (tag === 'circle') {
-    const r = Number(el.getAttribute('r'));
-    return Math.PI * r * r;
-  }
-  // polygon：用鞋带公式算多边形面积
-  const pts = (el.getAttribute('points') ?? '')
-    .trim()
-    .split(/\s+/)
-    .map((p) => p.split(',').map(Number));
-  let sum = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [x1, y1] = pts[i];
-    const [x2, y2] = pts[(i + 1) % pts.length];
-    sum += x1 * y2 - x2 * y1;
-  }
-  return Math.abs(sum) / 2;
+function circles(): Element[] {
+  return Array.from(
+    document.querySelectorAll('[data-decor-kind]'),
+  ) as Element[];
 }
 
-function swatchEl(index: number): Element {
-  return screen.getByTestId(`scheme-preview-swatch-${index}`);
-}
-
-describe('方案预览（v15：按色块数量分档的比例构图）', () => {
+describe('方案预览（v16：主色铺底 + 英文主视觉 + 圆圈/圆环装饰）', () => {
   it('主色全屏铺底：预览区背景色 = 第 1 个色块的 HEX', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
     const preview = screen.getByTestId('scheme-preview');
     expect(preview.getAttribute('data-color-count')).toBe('3');
     expect(preview.getAttribute('data-primary-color')).toBe('color_002');
-    expect(preview.getAttribute('data-primary-hex')).toBe('#FF69B4');
-    expect(preview.style.backgroundColor).toBe('rgb(255, 105, 180)');
-    expect(screen.getByTestId('scheme-preview-primary')).toBeTruthy();
+    const primary = pick('color_002')[0];
+    expect(preview.style.backgroundColor).toBe(rgbOf(`#${primary.hex}`));
   });
 
-  it('主色标注只有「HEX + 色彩名称」两项，不出现内部编号', () => {
-    render(<SchemePreview colors={pick('color_002', 'color_003')} />);
-    const label = screen.getByTestId('scheme-preview-primary-label');
-    expect(screen.getByTestId('scheme-preview-primary-hex').textContent).toBe('#FF69B4');
-    expect(screen.getByTestId('scheme-preview-primary-name').textContent).toBe('桃红');
-    expect(screen.queryByTestId('scheme-preview-primary-number')).toBeNull();
-    expect(label.textContent).not.toContain('002');
-    expect(label.textContent).not.toContain('主色');
-    // 低饱和文字色、无内联底衬
-    expect(label.style.color).toBe(rgbOf(mutedTextOn('#FF69B4')));
-    expect(label.style.color).not.toBe('rgb(255, 255, 255)');
-    expect(label.style.color).not.toBe('rgb(46, 46, 46)');
-    expect(label.style.backgroundColor).toBe('');
-    expect(label.style.backgroundImage).toBe('');
-  });
-
-  it('2 色档：一个大形状（圆），份额 30%', () => {
-    render(<SchemePreview colors={pick('color_002', 'color_003')} />);
-    const svg = screen.getByTestId('scheme-preview-composition');
-    expect(svg.getAttribute('data-shape-count')).toBe('1');
-    const s = swatchEl(0);
-    expect(s.getAttribute('data-shape')).toBe('circle');
-    expect(Number(s.getAttribute('data-share'))).toBeCloseTo(0.3, 10);
-    expect(s.getAttribute('data-color-id')).toBe('color_003');
-    expect(s.getAttribute('data-color-hex')).toBe('#FF0000');
-    // 形状面积 = 份额 × 预览区面积
-    expect(areaOf(s)).toBeCloseTo(0.3 * BOX.w * BOX.h, 2);
-  });
-
-  it('3 色档：方块 30% + 圆 10%，主色露出 60%', () => {
+  it('第二比例色承载英文：主词 + 说明行都是 SVG <text>，取第二色', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
+    const second = pick('color_002', 'color_003')[1];
+    const word = screen.getByTestId('scheme-preview-word');
+    const subtitle = screen.getByTestId('scheme-preview-subtitle');
+    expect(word.tagName.toLowerCase()).toBe('text');
+    expect(subtitle.tagName.toLowerCase()).toBe('text');
+    expect(word.textContent).toBe(POSTER_WORD);
+    expect(subtitle.textContent).toBe(POSTER_SUBTITLE);
+    expect(word.getAttribute('fill')).toBe(`#${second.hex}`);
+    expect(subtitle.getAttribute('fill')).toBe(`#${second.hex}`);
+    expect(word.getAttribute('data-share')).toBe(String(getProportions(3)[1]));
+  });
+
+  it('英文用系统字体栈（不引外部字体文件）', () => {
+    render(<SchemePreview colors={pick('color_002', 'color_003')} />);
     const svg = screen.getByTestId('scheme-preview-composition');
-    expect(svg.getAttribute('data-shape-count')).toBe('2');
-    expect(swatchEl(0).getAttribute('data-shape')).toBe('square');
-    expect(Number(swatchEl(0).getAttribute('data-share'))).toBeCloseTo(0.3, 10);
-    expect(swatchEl(1).getAttribute('data-shape')).toBe('circle');
-    expect(Number(swatchEl(1).getAttribute('data-share'))).toBeCloseTo(0.1, 10);
-
-    const covered = areaOf(swatchEl(0)) + areaOf(swatchEl(1));
-    expect(1 - covered / (BOX.w * BOX.h)).toBeCloseTo(0.6, 6);
+    const font = svg.getAttribute('font-family') ?? '';
+    expect(font).toContain('-apple-system');
+    expect(font).toContain('Arial');
+    expect(font).not.toContain('http');
+    expect(font).not.toContain('.woff');
   });
 
-  it('4 色档：方块 25% + 圆 15% + 三角 5%', () => {
-    render(<SchemePreview colors={pick('color_001', 'color_002', 'color_003', 'color_008')} />);
-    expect(swatchEl(0).getAttribute('data-shape')).toBe('square');
-    expect(Number(swatchEl(0).getAttribute('data-share'))).toBeCloseTo(0.25, 10);
-    expect(swatchEl(1).getAttribute('data-shape')).toBe('circle');
-    expect(Number(swatchEl(1).getAttribute('data-share'))).toBeCloseTo(0.15, 10);
-    expect(swatchEl(2).getAttribute('data-shape')).toBe('triangle');
-    expect(Number(swatchEl(2).getAttribute('data-share'))).toBeCloseTo(0.05, 10);
+  it('其余比例色 = 圆圈 / 圆环，数量 = 色块数 - 2', () => {
+    render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
+    expect(circles()).toHaveLength(1);
   });
 
-  it('5 色档：方块 25% + 圆 15% + 三角 10% + 方块 5%', () => {
+  it('画面元素数 = 色块数（每个颜色贡献一个元素：铺底 / 英文 / 装饰圆）', () => {
+    const { unmount } = render(
+      <SchemePreview colors={pick('color_002', 'color_003', 'color_008', 'color_011')} />,
+    );
+    expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('4');
+    unmount();
+
+    render(<SchemePreview colors={pick('color_002', 'color_003')} />);
+    expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('2');
+  });
+
+  it('2 色方案没有装饰圆，只有主色 + 英文', () => {
+    render(<SchemePreview colors={pick('color_002', 'color_003')} />);
+    expect(circles()).toHaveLength(0);
+    expect(screen.getByTestId('scheme-preview-word')).toBeTruthy();
+  });
+
+  it('4/5 色：装饰数 = 色块数 - 2，且圆/环混用', () => {
+    const { unmount } = render(
+      <SchemePreview colors={pick('color_002', 'color_003', 'color_008', 'color_011')} />,
+    );
+    expect(circles()).toHaveLength(2);
+    unmount();
+
     render(
       <SchemePreview
-        colors={pick('color_001', 'color_002', 'color_003', 'color_008', 'color_010')}
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
       />,
     );
-    const svg = screen.getByTestId('scheme-preview-composition');
-    expect(svg.getAttribute('data-shape-count')).toBe('4');
-    const kinds = [0, 1, 2, 3].map((i) => swatchEl(i).getAttribute('data-shape'));
-    expect(kinds).toEqual(['square', 'circle', 'triangle', 'square']);
-    const shares = [0, 1, 2, 3].map((i) =>
-      Number(swatchEl(i).getAttribute('data-share')),
-    );
-    shares.forEach((v, i) => expect(v).toBeCloseTo(getProportions(5)[i + 1], 10));
+    const cs = circles();
+    expect(cs).toHaveLength(3);
+    const kinds = cs.map((c) => c.getAttribute('data-decor-kind'));
+    expect(kinds).toEqual(['ring', 'disc', 'ring']);
   });
 
-  it('形状顺序 = 色块顺序（拖拽调序后份额跟着走）', () => {
+  it('装饰直径随份额递减，且圆环有描边、实心圆没有', () => {
     render(
       <SchemePreview
-        colors={pick('color_001', 'color_002', 'color_003', 'color_008', 'color_010')}
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
       />,
     );
-    const ids = [0, 1, 2, 3].map((i) => swatchEl(i).getAttribute('data-color-id'));
-    expect(ids).toEqual(['color_002', 'color_003', 'color_008', 'color_010']);
+    const cs = circles();
+    const diameters = cs.map((c) => Number(c.getAttribute('data-diameter')));
+    expect(diameters[0]).toBeGreaterThan(diameters[1]);
+    expect(diameters[1]).toBeGreaterThan(diameters[2]);
+    expect(Number(cs[0].getAttribute('data-stroke-width'))).toBeGreaterThan(0);
+    expect(Number(cs[1].getAttribute('data-stroke-width'))).toBe(0);
   });
 
-  it('每个辅色形状的面积都等于自己的份额 × 预览区面积', () => {
-    for (const n of [2, 3, 4, 5]) {
-      const ids = ['color_001', 'color_002', 'color_003', 'color_008', 'color_010'].slice(0, n);
-      const { unmount } = render(<SchemePreview colors={pick(...ids)} />);
-      const shares = getProportions(n);
-      for (let i = 0; i < n - 1; i++) {
-        const el = swatchEl(i);
-        const expected = shares[i + 1] * BOX.w * BOX.h;
-        // 多边形顶点保留 2 位小数，用相对误差判定
-        expect(Math.abs(areaOf(el) - expected) / expected).toBeLessThan(0.001);
-      }
-      unmount();
+  it('装饰元素用色 = 对应色块的 HEX，落在第 3 个及以后的色块上', () => {
+    const picked = pick('color_002', 'color_003', 'color_008', 'color_011');
+    render(<SchemePreview colors={picked} />);
+    const cs = circles();
+    expect(cs[0].getAttribute('data-color-hex')).toBe(`#${picked[2].hex}`);
+    expect(cs[1].getAttribute('data-color-hex')).toBe(`#${picked[3].hex}`);
+    expect(cs[0].getAttribute('data-share')).toBe(String(getProportions(4)[2]));
+  });
+
+  it('装饰元素全部落在预览区内、离边 ≥ 12px', () => {
+    render(
+      <SchemePreview
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
+      />,
+    );
+    for (const c of circles()) {
+      const r = Number(c.getAttribute('r'));
+      const cx = Number(c.getAttribute('cx'));
+      const cy = Number(c.getAttribute('cy'));
+      const stroke = Number(c.getAttribute('stroke-width') ?? '0');
+      const outer = r + stroke / 2;
+      expect(cx - outer).toBeGreaterThanOrEqual(11.5);
+      expect(BOX.w - (cx + outer)).toBeGreaterThanOrEqual(11.5);
+      expect(cy - outer).toBeGreaterThanOrEqual(11.5);
+      expect(BOX.h - (cy + outer)).toBeGreaterThanOrEqual(11.5);
     }
   });
 
-  it('辅色标注是「HEX + 名称」，无内部编号、无底衬、低饱和文字色', () => {
-    render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
-    expect(screen.getByTestId('scheme-preview-hex-0').textContent).toBe('#FF0000');
-    expect(screen.getByTestId('scheme-preview-name-0').textContent).toBe('樱桃红');
-    expect(screen.getByTestId('scheme-preview-hex-1').textContent).toBe('#FF7F50');
-    expect(screen.getByTestId('scheme-preview-name-1').textContent).toBe('珊瑚');
-    const label0 = screen.getByTestId('scheme-preview-label-0');
-    expect(label0.textContent).not.toContain('003');
-    expect(label0.textContent).not.toContain('color_003');
-    expect(label0.style.backgroundColor).toBe('');
-    expect(label0.style.backgroundImage).toBe('');
-    // 标注落在主色铺底上 → 文字色按主色亮度取低饱和档
-    expect(label0.style.color).toBe(rgbOf(mutedTextOn('#FF69B4')));
+  it('标注（HEX + 名称）保留：每个色块一行，行序 = 色块顺序', () => {
+    const picked = pick('color_002', 'color_003', 'color_008');
+    render(<SchemePreview colors={picked} />);
+    const legend = screen.getByTestId('scheme-preview-legend');
+    expect(legend.getAttribute('data-row-count')).toBe('3');
+    for (let i = 0; i < picked.length; i++) {
+      const row = screen.getByTestId(`scheme-preview-legend-row-${i}`);
+      expect(row.getAttribute('data-color-hex')).toBe(`#${picked[i].hex}`);
+      const hex = screen.getByTestId(`scheme-preview-legend-hex-${i}`);
+      expect(hex.textContent).toBe(`#${picked[i].hex}`);
+      const name = screen.getByTestId(`scheme-preview-legend-name-${i}`);
+      expect(name.textContent).toBe(picked[i].name);
+    }
   });
 
-  it('小份额色（5%）的标注可读：文字色不是纯黑纯白，且不与主色标注重叠', () => {
+  it('标注文字低饱和、无底衬（沿用 mutedTextOn 主色）', () => {
+    const picked = pick('color_002', 'color_003');
+    render(<SchemePreview colors={picked} />);
+    const legend = screen.getByTestId('scheme-preview-legend');
+    expect(legend.style.color).toBe(rgbOf(mutedTextOn(`#${picked[0].hex}`)));
+    expect(legend.style.backgroundColor).toBe('');
+    expect(legend.style.backdropFilter).toBe('');
+  });
+
+  it('showLabels=false 时不渲染标注', () => {
     render(
-      <SchemePreview
-        colors={pick('color_001', 'color_002', 'color_003', 'color_008')}
-      />,
+      <SchemePreview colors={pick('color_002', 'color_003')} showLabels={false} />,
     );
-    const small = screen.getByTestId('scheme-preview-label-2');
-    expect(Number(swatchEl(2).getAttribute('data-share'))).toBeCloseTo(0.05, 10);
-    expect(small.style.color).not.toBe('rgb(255, 255, 255)');
-    expect(small.style.color).not.toBe('rgb(46, 46, 46)');
-    // jsdom 里布局尺寸不可靠，用绝对定位的 left/top 判断两个标注是否压在一起
-    const primaryLabel = screen.getByTestId('scheme-preview-primary-label');
-    const px = Number(primaryLabel.style.left);
-    const py = Number(primaryLabel.style.top);
-    const sx = Number(small.style.left);
-    const sy = Number(small.style.top);
-    const { w: lw, h: lh } = estimateLabelSize(BOX.w, BOX.h);
-    const overlap =
-      px < sx + lw && px + lw > sx && py < sy + lh && py + lh > sy;
-    expect(overlap).toBe(false);
+    expect(screen.queryByTestId('scheme-preview-legend')).toBeNull();
   });
 
-  it('浅色主色铺底时用低饱和深调文字（不再是纯黑）', () => {
-    render(<SchemePreview colors={pick('color_001', 'color_002')} />);
-    const label = screen.getByTestId('scheme-preview-primary-label');
-    expect(label.style.color).toBe(rgbOf(mutedTextOn('#FFB6C1')));
-    expect(label.style.color).not.toBe('rgb(46, 46, 46)');
-  });
-
-  it('极深的主色铺底时自动切到低饱和浅调文字（保证可读）', () => {
-    render(<SchemePreview colors={pick('color_010', 'color_002')} />);
-    const label = screen.getByTestId('scheme-preview-primary-label');
-    expect(label.style.color).toBe(rgbOf(mutedTextOn('#8B0000')));
-  });
-
-  it('只有一个颜色时没有辅色形状（但预览仍渲染主色）', () => {
-    render(<SchemePreview colors={pick('color_001')} />);
-    const svg = screen.getByTestId('scheme-preview-composition');
-    expect(svg.getAttribute('data-shape-count')).toBe('0');
-    expect(svg.querySelectorAll('[data-share]')).toHaveLength(0);
-    expect(screen.getByTestId('scheme-preview-primary')).toBeTruthy();
-  });
-
-  it('没有颜色时展示空态', () => {
+  it('空态：一个颜色都没有时给出提示', () => {
     render(<SchemePreview colors={[]} />);
     expect(screen.getByTestId('scheme-preview').getAttribute('data-color-count')).toBe('0');
-    expect(screen.queryByTestId('scheme-preview-primary')).toBeNull();
-  });
-
-  it('showLabels=false 时不渲染任何标注文字（形状本身仍在）', () => {
-    render(<SchemePreview colors={pick('color_002', 'color_003')} showLabels={false} />);
-    expect(screen.queryByTestId('scheme-preview-primary-label')).toBeNull();
-    expect(screen.queryByTestId('scheme-preview-label-0')).toBeNull();
-    expect(screen.getByTestId('scheme-preview-swatch-0')).toBeTruthy();
+    expect(screen.getByText('还没有选择颜色')).toBeTruthy();
   });
 });

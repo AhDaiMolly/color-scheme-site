@@ -421,7 +421,7 @@ export function SchemeEditor() {
       </div>
 
       <p className={styles.hint}>
-        主色全屏铺底，辅色以小方块排在右侧；第 1 个色块即主色
+        主色全屏铺底，第 2 个色块作英文主视觉，其余色块以圆圈／圆环点缀；第 1 个色块即主色
       </p>
 
       {selected.length > 1 && (

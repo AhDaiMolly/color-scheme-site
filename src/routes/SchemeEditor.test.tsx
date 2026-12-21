@@ -5,7 +5,7 @@ import { AppProvider } from '../hooks/useApp';
 import SchemeEditor from './SchemeEditor';
 
 /**
- * v15：预览构图按容器像素尺寸算形状面积，jsdom 里 getBoundingClientRect 全是 0
+ * v16：预览构图按容器像素尺寸算英文字号与装饰圆直径，jsdom 里 getBoundingClientRect 全是 0
  * → 构图层不会渲染。这里只给预览容器一个固定尺寸，其余元素保持原行为。
  */
 const PREVIEW_BOX = { w: 390, h: 844 };
@@ -159,7 +159,7 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
     expect(screen.getByTestId('color-row-1').textContent).not.toContain('主色');
   });
 
-  it('预览实时联动：主色铺底 + 按数量分档的比例构图（v15）', async () => {
+  it('预览实时联动：主色铺底 + 英文主视觉 + 圆环装饰（v16）', async () => {
     renderEditor();
     await pick('color_002');
     await pick('color_003');
@@ -167,21 +167,28 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
 
     const preview = screen.getByTestId('editor-preview');
     expect(preview.style.backgroundColor).toBe('rgb(255, 105, 180)');
-    // v15：辅色不再排成右侧竖列，而是按 3 色档 60/30/10 画成方块 + 圆
+    // v16：三元素结构 —— 主色铺底 / 第二色承载英文 / 其余色做圆环装饰
     const composition = screen.getByTestId('editor-preview-composition');
-    expect(composition.getAttribute('data-shape-count')).toBe('2');
-    const swatches = composition.querySelectorAll('[data-testid^="editor-preview-swatch-"]');
-    expect(swatches).toHaveLength(2);
-    expect(swatches[0].getAttribute('data-shape')).toBe('square');
-    expect(Number(swatches[0].getAttribute('data-share'))).toBeCloseTo(0.3, 10);
-    expect(swatches[1].getAttribute('data-shape')).toBe('circle');
-    expect(Number(swatches[1].getAttribute('data-share'))).toBeCloseTo(0.1, 10);
+    expect(composition.getAttribute('data-decor-count')).toBe('1');
+    expect(composition.getAttribute('data-element-count')).toBe('3');
+    // 英文 = 第二比例色（樱桃红 #FF0000），3 色档第二色份额 30%
+    const word = screen.getByTestId('editor-preview-word');
+    expect(word.getAttribute('fill')).toBe('#FF0000');
+    expect(Number(word.getAttribute('data-share'))).toBeCloseTo(0.3, 10);
+    const subtitle = screen.getByTestId('editor-preview-subtitle');
+    expect(subtitle.getAttribute('fill')).toBe('#FF0000');
+    // 其余比例色（珊瑚 #FF7F50，10%）→ 圆环装饰
+    const decor = screen.getByTestId('editor-preview-decor-0');
+    expect(decor.getAttribute('data-decor-kind')).toBe('ring');
+    expect(decor.getAttribute('data-color-hex')).toBe('#FF7F50');
+    expect(Number(decor.getAttribute('data-share'))).toBeCloseTo(0.1, 10);
     // 标注只有 HEX + 名称，没有内部编号
-    expect(screen.getByTestId('editor-preview-primary-hex').textContent).toBe('#FF69B4');
-    expect(screen.getByTestId('editor-preview-primary-name').textContent).toBe('桃红');
-    expect(screen.queryByTestId('editor-preview-primary-number')).toBeNull();
-    expect(screen.getByTestId('editor-preview-hex-0').textContent).toBe('#FF0000');
-    expect(screen.getByTestId('editor-preview-name-0').textContent).toBe('樱桃红');
+    const legend = screen.getByTestId('editor-preview-legend');
+    expect(legend.getAttribute('data-row-count')).toBe('3');
+    expect(screen.getByTestId('editor-preview-legend-hex-0').textContent).toBe('#FF69B4');
+    expect(screen.getByTestId('editor-preview-legend-name-0').textContent).toBe('桃红');
+    expect(screen.getByTestId('editor-preview-legend-hex-1').textContent).toBe('#FF0000');
+    expect(screen.getByTestId('editor-preview-legend-name-1').textContent).toBe('樱桃红');
   });
 
   it('重复点同一色卡 = 取消选中（v11 多选可点可撤）', async () => {
@@ -492,11 +499,13 @@ describe('v11 多选选色流程', () => {
     expect(screen.getByTestId('editor-preview').getAttribute('data-primary-color')).toBe(
       'color_002',
     );
+    // v16：2 色 = 主色铺底 + 英文（没有装饰圆）
     expect(
       screen
         .getByTestId('editor-preview-composition')
-        .querySelectorAll('[data-testid^="editor-preview-swatch-"]'),
-    ).toHaveLength(1);
+        .querySelectorAll('[data-testid^="editor-preview-decor-"]'),
+    ).toHaveLength(0);
+    expect(screen.getByTestId('editor-preview-word')).toBeTruthy();
   });
 });
 

@@ -2,13 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ColorItem } from '../../types';
 import { mutedTextOn } from '../../utils/color';
 import {
-  colorUnderPoint,
-  composeComposition,
-  estimateLabelSize,
-  pickPrimaryLabelZone,
-  resolveShapeLabels,
-  trianglePoints,
-} from '../../utils/proportion';
+  composePoster,
+  SUBTITLE_LETTER_SPACING,
+  WORD_LETTER_SPACING,
+} from '../../utils/poster';
+import { getProportions } from '../../utils/proportion';
 import styles from './SchemePreview.module.css';
 
 export interface SchemePreviewProps {
@@ -19,27 +17,20 @@ export interface SchemePreviewProps {
   testId?: string;
 }
 
-type ShapeSvgProps = {
-  key: string;
-  'data-testid': string;
-  'data-color-id': string;
-  'data-color-hex': string;
-  'data-shape': string;
-  'data-share': number;
-  fill: string;
-};
+/** 系统字体栈：不引外部字体文件，iOS 离线可用、零加载成本 */
+const SYSTEM_FONT_STACK =
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
 
 /**
- * 方案预览（v15）：按色块数量分档的**比例构图**。
+ * 方案预览（v16）：「色卡海报」构图 —— **主色铺底 + 英文主视觉 + 圆圈/圆环装饰**。
  *
- * - 主色（colors[0]）铺满整个视口作底；
- * - 辅色（colors[1..]）按分档比例表用 **圆 / 方块 / 三角** 组合呈现，
- *   每个形状的**面积 = 该色份额 × 预览区面积**（见 utils/proportion.ts）；
- *   于是主色铺底露出的部分正好等于主色份额（60-30-10 的视觉比例成立）。
- * - 标注仍是 **HEX + 色彩名称** 两项、**无底衬**、**低饱和文字色**，
- *   位置跟着形状走（贴在形状外沿，小份额色的标注放在邻近处保证可读）。
+ * 画面只有三类元素（用户 2026-12-21 原话）：
+ *  - 主色（colors[0]）铺满画布作底；
+ *  - 第二比例色（colors[1]）承载一段英文（大字主词 + 宽字距说明行），是画面主视觉；
+ *  - 其余比例色（colors[2..]）用实心圆 / 描边圆环做装饰，大小按份额递减、错落分布。
  *
- * 渲染用 SVG（三角 = polygon），不依赖实验性 CSS 特性，iOS 兼容。
+ * 构图计算在 utils/poster.ts（唯一事实源）；这里只负责渲染。
+ * 渲染用 SVG 基础元素（text / circle）+ 系统字体栈，禁用实验特性，iOS 兼容。
  */
 export function SchemePreview({
   colors,
@@ -50,7 +41,7 @@ export function SchemePreview({
   const hostRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
 
-  // 量出预览容器尺寸（编辑页小预览 / 全屏大预览都靠它自适应）
+  // 量出预览容器尺寸（编辑页内嵌预览 / 全屏大预览都靠它自适应）
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -72,11 +63,7 @@ export function SchemePreview({
 
   const layout = useMemo(() => {
     if (!primary || box.w <= 0 || box.h <= 0) return null;
-    const shapes = composeComposition(colors.length, box.w, box.h);
-    const { w: lw, h: lh } = estimateLabelSize(box.w, box.h);
-    const primaryZone = pickPrimaryLabelZone(shapes, box.w, box.h, lw, lh);
-    const labels = resolveShapeLabels(shapes, box.w, box.h, lw, lh, primaryZone);
-    return { shapes, primaryZone, labels };
+    return composePoster(colors.length, box.w, box.h);
   }, [primary, colors.length, box.w, box.h]);
 
   if (!primary) {
@@ -92,7 +79,10 @@ export function SchemePreview({
     );
   }
 
-  const hexes = colors.map((c) => c.hex);
+  const second = colors[1];
+  const labelColor = mutedTextOn(`#${primary.hex}`);
+  // 第二比例色的份额（英文的视觉分量由此决定）
+  const secondShare = getProportions(colors.length)[1] ?? 0;
 
   return (
     <div
@@ -106,95 +96,144 @@ export function SchemePreview({
     >
       <div className={styles.primary} data-testid={`${testId}-primary`} />
 
-      {layout && (
+      {layout && layout.text && second && (
         <svg
           className={styles.composition}
           data-testid={`${testId}-composition`}
-          data-shape-count={layout.shapes.length}
+          data-decor-count={layout.decorations.length}
+          data-element-count={layout.text ? 2 + layout.decorations.length : 1}
+          data-text-share={secondShare}
           width={box.w}
           height={box.h}
           viewBox={`0 0 ${box.w} ${box.h}`}
+          fontFamily={SYSTEM_FONT_STACK}
           role="presentation"
           focusable="false"
         >
-          {layout.shapes.map((s) => {
-            const item = colors[s.colorIndex];
+          {/* 主视觉英文：主字（第二比例色） */}
+          <text
+            key="poster-word"
+            data-testid={`${testId}-word`}
+            data-role="word"
+            data-color-id={second.id}
+            data-color-hex={`#${second.hex}`}
+            data-share={secondShare}
+            data-font-size={layout.text.wordFontSize}
+            x={layout.text.wordX}
+            y={layout.text.wordBaseline}
+            fontSize={layout.text.wordFontSize}
+            fontWeight={800}
+            letterSpacing={`${WORD_LETTER_SPACING}em`}
+            fill={`#${second.hex}`}
+          >
+            {layout.text.word}
+          </text>
+          {/* 主视觉英文：说明行（同色、更小、宽字距） */}
+          <text
+            key="poster-subtitle"
+            data-testid={`${testId}-subtitle`}
+            data-role="subtitle"
+            data-color-id={second.id}
+            data-color-hex={`#${second.hex}`}
+            data-font-size={layout.text.subtitleFontSize}
+            x={layout.text.subtitleX}
+            y={layout.text.subtitleBaseline}
+            fontSize={layout.text.subtitleFontSize}
+            fontWeight={600}
+            letterSpacing={`${SUBTITLE_LETTER_SPACING}em`}
+            fill={`#${second.hex}`}
+          >
+            {layout.text.subtitle}
+          </text>
+
+          {/* 其余比例色：实心圆 / 描边圆环做装饰 */}
+          {layout.decorations.map((d) => {
+            const item = colors[d.colorIndex];
             const hex = `#${item.hex}`;
-            const common: ShapeSvgProps = {
-              key: `${s.colorIndex}-${s.kind}`,
-              'data-testid': `${testId}-swatch-${s.colorIndex - 1}`,
-              'data-color-id': item.id,
-              'data-color-hex': hex,
-              'data-shape': s.kind,
-              'data-share': s.share,
-              fill: hex,
-            };
-            if (s.kind === 'square') {
+            const key = `decor-${d.colorIndex}`;
+            if (d.kind === 'ring') {
               return (
-                <rect
-                  {...common}
-                  x={s.box.x}
-                  y={s.box.y}
-                  width={s.size}
-                  height={s.size}
+                <circle
+                  key={key}
+                  data-testid={`${testId}-decor-${d.colorIndex - 2}`}
+                  data-decor-kind="ring"
+                  data-color-id={item.id}
+                  data-color-hex={hex}
+                  data-share={d.share}
+                  data-diameter={d.diameter}
+                  data-stroke-width={d.strokeWidth}
+                  cx={d.cx}
+                  cy={d.cy}
+                  r={d.diameter / 2}
+                  fill="none"
+                  stroke={hex}
+                  strokeWidth={d.strokeWidth}
                 />
               );
             }
-            if (s.kind === 'circle') {
-              return <circle {...common} cx={s.cx} cy={s.cy} r={s.size / 2} />;
-            }
             return (
-              <polygon {...common} points={trianglePoints(s.cx, s.cy, s.size)} />
+              <circle
+                key={key}
+                data-testid={`${testId}-decor-${d.colorIndex - 2}`}
+                data-decor-kind="disc"
+                data-color-id={item.id}
+                data-color-hex={hex}
+                data-share={d.share}
+                data-diameter={d.diameter}
+                cx={d.cx}
+                cy={d.cy}
+                r={d.diameter / 2}
+                fill={hex}
+              />
             );
           })}
         </svg>
       )}
 
-      {showLabels && layout && (
+      {showLabels && layout && layout.legend.rows.length > 0 && (
         <div
-          className={styles.primaryLabel}
-          data-testid={`${testId}-primary-label`}
-          data-side={layout.primaryZone.side}
+          className={styles.legend}
+          data-testid={`${testId}-legend`}
+          data-row-count={layout.legend.rows.length}
           style={{
-            left: layout.primaryZone.x,
-            top: layout.primaryZone.y,
-            color: mutedTextOn(
-              colorUnderPoint(
-                layout.shapes,
-                hexes,
-                layout.primaryZone.sampleX,
-                layout.primaryZone.sampleY,
-              ),
-            ),
+            left: layout.legend.x,
+            top: layout.legend.y,
+            color: labelColor,
           }}
         >
-          <span data-testid={`${testId}-primary-hex`}>#{primary.hex}</span>
-          {' '}
-          <span data-testid={`${testId}-primary-name`}>{primary.name}</span>
+          {layout.legend.rows.map((row) => {
+            const item = colors[row.colorIndex];
+            return (
+              <div
+                key={row.colorIndex}
+                className={styles.legendRow}
+                data-testid={`${testId}-legend-row-${row.colorIndex}`}
+                data-color-id={item.id}
+                data-color-hex={`#${item.hex}`}
+                style={{ height: layout.legend.rowHeight }}
+              >
+                <span
+                  className={styles.legendBar}
+                  data-testid={`${testId}-legend-bar-${row.colorIndex}`}
+                  style={{ backgroundColor: `#${item.hex}` }}
+                />
+                <span
+                  className={styles.legendHex}
+                  data-testid={`${testId}-legend-hex-${row.colorIndex}`}
+                >
+                  #{item.hex}
+                </span>
+                <span
+                  className={styles.legendName}
+                  data-testid={`${testId}-legend-name-${row.colorIndex}`}
+                >
+                  {item.name}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
-
-      {showLabels &&
-        layout &&
-        layout.labels.map((l) => {
-          const item = colors[l.colorIndex];
-          const under = colorUnderPoint(layout.shapes, hexes, l.sampleX, l.sampleY);
-          return (
-            <div
-              key={l.colorIndex}
-              className={styles.shapeLabel}
-              data-testid={`${testId}-label-${l.colorIndex - 1}`}
-              data-color-id={item.id}
-              data-side={l.side}
-              style={{ left: l.x, top: l.y, color: mutedTextOn(under) }}
-            >
-              <span data-testid={`${testId}-hex-${l.colorIndex - 1}`}>#{item.hex}</span>
-              {' '}
-              <span data-testid={`${testId}-name-${l.colorIndex - 1}`}>{item.name}</span>
-            </div>
-          );
-        })}
-
     </div>
   );
 }

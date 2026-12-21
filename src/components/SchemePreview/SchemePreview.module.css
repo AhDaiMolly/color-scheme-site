@@ -15,51 +15,68 @@
   background: transparent;
 }
 
-/* v15：比例构图层（SVG）
- * - 尺寸 = 预览容器像素尺寸，viewBox 与 1:1 对应，形状不会被拉伸；
+/* v16：海报构图层（SVG）
+ * - 尺寸 = 预览容器像素尺寸，viewBox 与 1:1 对应，文字与圆形不会被拉伸；
  * - pointer-events:none —— 预览容器在编辑页是可点击的（点开全屏），不能被图形挡住；
- * - 只用 <rect> / <circle> / <polygon>，无实验性 CSS 特性，iOS 兼容。 */
+ * - 只用 <text> / <circle>，配系统字体栈，无实验性 CSS 特性，iOS 兼容。 */
 .composition {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  overflow: visible;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* 主色标注：HEX + 名称、无底衬、低饱和文字色；位置由构图算法落在空闲的角 */
-.primaryLabel {
+/* v16：标注块 —— 画面左下角的「色卡规格表」
+ * - HEX + 名称，保留用户历轮依赖的认色信息；
+ * - 无底衬、低饱和文字色（颜色由 JSX 内联 color 设置）；
+ * - 行高与字号由构图算法给出（style.height）。 */
+.legend {
   position: absolute;
   z-index: 2;
-  padding: 4px 0;
-  font-size: 13px;
-  line-height: 1.45;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  background: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  text-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   pointer-events: none;
+  text-shadow: none;
 }
 
-/* 辅色标注：贴在对应形状外沿，无底衬、低饱和文字色 */
-.shapeLabel {
-  position: absolute;
-  z-index: 2;
-  padding: 2px 0;
+.legendRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.04em;
   white-space: nowrap;
   background: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  text-shadow: none;
-  pointer-events: none;
+}
+
+/* 每行左侧的同色小色条（3px 宽）
+ * v16：主色那一行的色条与画布底色同色 → 加一道中性细描边，
+ * 保证「主色色条」在任何底色上都看得见（v15 遗留的不可见问题）。 */
+.legendBar {
+  flex: 0 0 auto;
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  box-sizing: border-box;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+}
+
+.legendHex {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+}
+
+.legendName {
+  opacity: 0.72;
+  letter-spacing: 0.02em;
 }
 
 /* 空态：还没选色 */

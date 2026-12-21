@@ -1,6 +1,11 @@
 /**
- * v15 构图截图脚本：在真实 Chromium（iPhone 视口 390×844 @2x）里渲染
- * 2/3/4/5 色四档「按数量分档的比例构图」全屏预览，每档出一张 PNG。
+ * v16 构图截图脚本：在真实 Chromium（iPhone 视口 390×844 @2x）里渲染
+ * 2/3/4/5 色四档「主色铺底 + 英文主视觉 + 圆圈/圆环装饰」全屏预览，每档出一张 PNG。
+ *
+ * v16 变化（用户 2026-12-21 原话推翻 v15 几何构图）：
+ *   - 主色（色块 1）铺满画布作底
+ *   - 第 2 比例色承载英文主视觉（SVG <text>，系统字体栈）
+ *   - 第 3 色起用实心圆 / 描边圆环做装饰，直径随份额递减、离边 ≥12px
  *
  * 不访问真实 GitHub：api.github.com 的 schemes.json 被本地 mock 接管，
  * 只发 GET / 只读；站点之外的域名一律拦截并记录（出现即失败）。
@@ -25,7 +30,7 @@ const REPO = 'shoot-user/color-scheme-data';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const b64 = (text) => Buffer.from(text, 'utf-8').toString('base64');
 
-/** 四档演示方案：配色取自站内 350 色色库，比例由分档表决定 */
+/** 四档演示方案：配色取自站内色库，比例由分档表决定 */
 const SCHEMES = [
   {
     schemeId: 'shoot_2',
@@ -115,37 +120,76 @@ async function dispatchClick(page, selector) {
   });
 }
 
-/** 读取当前页面上某个预览容器的构图信息（形状 / 份额 / 标注） */
+/** 读取页面里预览容器的 v16 构图信息（英文主视觉 / 圆圈圆环 / 标注） */
 async function readComposition(page, testId) {
   return page.evaluate((id) => {
     const svg = document.querySelector(`[data-testid="${id}-composition"]`);
     if (!svg) return null;
-    const shapes = Array.from(svg.querySelectorAll('[data-share]')).map((s) => ({
-      kind: s.getAttribute('data-shape'),
-      hex: s.getAttribute('data-color-hex'),
-      share: Number(s.getAttribute('data-share')),
-      colorId: s.getAttribute('data-color-id'),
-    }));
-    const labels = Array.from(document.querySelectorAll(`[data-testid^="${id}-label-"]`)).map((el) => ({
-      colorId: el.getAttribute('data-color-id'),
-      side: el.getAttribute('data-side'),
-      text: el.textContent.replace(/\s+/g, ' ').trim(),
-      color: getComputedStyle(el).color,
-      bg: getComputedStyle(el).backgroundColor,
-    }));
-    const primaryLabel = document.querySelector(`[data-testid="${id}-primary-label"]`);
+    const host = document.querySelector(`[data-testid="${id}"]`);
+    const hr = host.getBoundingClientRect();
+    const num = (s, a) => Number(s.getAttribute(a));
+    const word = document.querySelector(`[data-testid="${id}-word"]`);
+    const subtitle = document.querySelector(`[data-testid="${id}-subtitle"]`);
+    const decors = Array.from(svg.querySelectorAll('[data-decor-kind]')).map((s) => {
+      const r = num(s, 'r');
+      const stroke = num(s, 'data-stroke-width');
+      const cx = num(s, 'cx');
+      const cy = num(s, 'cy');
+      const outer = r + stroke / 2;
+      return {
+        kind: s.getAttribute('data-decor-kind'),
+        hex: s.getAttribute('data-color-hex'),
+        colorId: s.getAttribute('data-color-id'),
+        share: Number(s.getAttribute('data-share')),
+        diameter: num(s, 'data-diameter'),
+        stroke,
+        cx,
+        cy,
+        clearance: Math.min(cx - outer, cy - outer, hr.width - (cx + outer), hr.height - (cy + outer)),
+      };
+    });
+    const legend = document.querySelector(`[data-testid="${id}-legend"]`);
+    const legendRows = legend
+      ? Array.from(legend.querySelectorAll(`[data-testid^="${id}-legend-row-"]`)).map((el) => ({
+          colorId: el.getAttribute('data-color-id'),
+          hex: el.getAttribute('data-color-hex'),
+          text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+          color: getComputedStyle(el).color,
+          bg: getComputedStyle(el).backgroundColor,
+        }))
+      : [];
     return {
-      shapeCount: Number(svg.getAttribute('data-shape-count')),
-      shapes,
-      labels,
-      primaryLabel: primaryLabel
+      previewW: Math.round(hr.width),
+      previewH: Math.round(hr.height),
+      primaryBg: getComputedStyle(host).backgroundColor,
+      primaryHex: host.getAttribute('data-primary-hex'),
+      elementCount: Number(svg.getAttribute('data-element-count')),
+      decorCount: Number(svg.getAttribute('data-decor-count')),
+      textShare: Number(svg.getAttribute('data-text-share')),
+      fontFamily: svg.getAttribute('font-family') || '',
+      word: word
         ? {
-            text: primaryLabel.textContent.replace(/\s+/g, ' ').trim(),
-            side: primaryLabel.getAttribute('data-side'),
-            color: getComputedStyle(primaryLabel).color,
-            bg: getComputedStyle(primaryLabel).backgroundColor,
+            text: (word.textContent || '').trim(),
+            fill: word.getAttribute('fill'),
+            colorId: word.getAttribute('data-color-id'),
+            share: Number(word.getAttribute('data-share')),
+            fontSize: num(word, 'data-font-size'),
+            letterSpacing: word.getAttribute('letter-spacing') || '',
+            fontWeight: word.getAttribute('font-weight') || '',
           }
         : null,
+      subtitle: subtitle
+        ? {
+            text: (subtitle.textContent || '').trim(),
+            fill: subtitle.getAttribute('fill'),
+            fontSize: num(subtitle, 'data-font-size'),
+            letterSpacing: subtitle.getAttribute('letter-spacing') || '',
+          }
+        : null,
+      decors,
+      legendColor: legend ? getComputedStyle(legend).color : '',
+      legendBg: legend ? getComputedStyle(legend).backgroundColor : '',
+      legendRows,
     };
   }, testId);
 }
@@ -223,7 +267,7 @@ async function main() {
     for (const [index, scheme] of SCHEMES.entries()) {
       const tier = scheme.colors.length;
       // 每个档位都**整页重载一次**：编辑器组件在同一实例内切换 schemeId 不会重置
-      // 已 hydrate 的状态（v11 起既有行为，本次不改），只有整页重载才拿到干净方案。
+      // 已 hydrate 的状态，只有整页重载才拿到干净方案。
       await page.goto(`${baseUrl}#/schemes`, { waitUntil: 'networkidle2' });
       await page.reload({ waitUntil: 'networkidle2' });
       await page.waitForSelector('[data-testid="scheme-list-items"]');
@@ -240,39 +284,44 @@ async function main() {
           .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       }, index);
       await page.waitForSelector('[data-testid="scheme-preview-large-composition"]', { timeout: 8000 });
-      await sleep(350);
-      await page.screenshot({ path: path.join(SHOTS, `v15-tier${tier}-detail-fullscreen.png`) });
+      await sleep(400);
+      await page.screenshot({ path: path.join(SHOTS, `v16-tier${tier}-detail-fullscreen.png`) });
       const detail = await readComposition(page, 'scheme-preview-large');
       await page.keyboard.press('Escape');
       await sleep(280);
 
-      // ---- 编辑页全屏预览 ----
+      // ---- 编辑页内嵌预览 ----
       await page.evaluate((id) => {
         window.location.hash = `#/editor/${id}`;
       }, scheme.schemeId);
       await page.waitForSelector('[data-testid="editor-preview-composition"]', { timeout: 8000 });
-      await sleep(320);
-      await page.screenshot({ path: path.join(SHOTS, `v15-tier${tier}-editor-inline.png`) });
+      await sleep(350);
+      await page.screenshot({ path: path.join(SHOTS, `v16-tier${tier}-editor-inline.png`) });
 
+      // ---- 编辑页全屏预览 ----
       await dispatchClick(page, '[data-testid="editor-expand-preview"]');
       await page.waitForSelector('[data-testid="editor-preview-large-composition"]', { timeout: 8000 });
-      await sleep(350);
-      await page.screenshot({ path: path.join(SHOTS, `v15-tier${tier}-editor-fullscreen.png`) });
+      await sleep(400);
+      await page.screenshot({ path: path.join(SHOTS, `v16-tier${tier}-editor-fullscreen.png`) });
       const editor = await readComposition(page, 'editor-preview-large');
       await page.keyboard.press('Escape');
       await sleep(250);
 
       report.push({ tier, name: scheme.name, detail, editor });
       console.log(
-        `✔ ${tier} 色 详情页：${detail.shapes.map((s) => `${s.kind}:${(s.share * 100).toFixed(0)}%${s.hex}`).join(' ')}`,
+        `✔ ${tier} 色 详情页：主色 ${detail.primaryHex} / 英文 ${detail.word?.text}(${detail.word?.fill} ${(detail.word?.share * 100).toFixed(0)}%) / 装饰 ${detail.decors
+          .map((d) => `${d.kind}:${d.hex}:${(d.share * 100).toFixed(0)}%:⌀${d.diameter.toFixed(0)}`)
+          .join(' ')}`,
       );
       console.log(
-        `✔ ${tier} 色 编辑页：${editor.shapes.map((s) => `${s.kind}:${(s.share * 100).toFixed(0)}%${s.hex}`).join(' ')}`,
+        `✔ ${tier} 色 编辑页：主色 ${editor.primaryHex} / 英文 ${editor.word?.text}(${editor.word?.fill} ${(editor.word?.share * 100).toFixed(0)}%) / 装饰 ${editor.decors
+          .map((d) => `${d.kind}:${d.hex}:${(d.share * 100).toFixed(0)}%:⌀${d.diameter.toFixed(0)}`)
+          .join(' ')}`,
       );
     }
 
     fs.writeFileSync(
-      path.join(SHOTS, 'v15-composition-report.json'),
+      path.join(SHOTS, 'v16-composition-report.json'),
       `${JSON.stringify({ report, externalLeak }, null, 2)}\n`,
       'utf-8',
     );

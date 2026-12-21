@@ -69,13 +69,15 @@ def main():
     final_tree = r['sha']
     print(f'Final tree: {final_tree}')
 
-    # 提交信息取自本地 HEAD（git log -1 --format=%B），避免脚本里写死旧版本文案
+    # 提交信息优先级：环境变量 COMMIT_MESSAGE > 本地 HEAD（git log -1）> 兜底文案
     import subprocess
-    try:
-        message = subprocess.run(['git', 'log', '-1', '--format=%B'],
-                                 cwd=str(ROOT), capture_output=True, text=True, check=True).stdout.strip()
-    except Exception:
-        message = f'chore: 更新 {BRANCH} 分支内容'
+    message = (os.environ.get('COMMIT_MESSAGE') or '').strip()
+    if not message:
+        try:
+            message = subprocess.run(['git', 'log', '-1', '--format=%B'],
+                                     cwd=str(ROOT), capture_output=True, text=True, check=True).stdout.strip()
+        except Exception:
+            message = ''
     if not message:
         message = f'chore: 更新 {BRANCH} 分支内容'
 

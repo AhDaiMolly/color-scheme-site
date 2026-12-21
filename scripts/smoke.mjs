@@ -4,12 +4,12 @@
  * 覆盖：
  *  一 身份与导航（title/apple-title=色彩、三个纯文字页签、无 emoji）
  *  二 色彩库（色卡 / 大图 HEX / 复制 / 搜索 / 筛选）
- *  三 设置页（配置保存 / 连接测试 / 版本 v15 / 无渲染引擎项 / iOS 换图标提示）
+ *  三 设置页（配置保存 / 连接测试 / 版本 v16 / 无渲染引擎项 / iOS 换图标提示）
  *  四 我的方案（色块一行平铺 / 名称在色条下方 / 无更新时间与实例数 / 左滑露出三按钮）
- *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / v15 分档比例构图 / 拖拽调序 / 保存后自动跳回列表）
+ *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / v16 主色铺底+英文+圆环构图 / 拖拽调序 / 保存后自动跳回列表）
  *  v12 专项（对照 iPhone 真机反馈 7 条）：
  *    1 安全区（viewport-fit=cover + env(safe-area-inset-*)：顶部 47 / 底部 34）
- *    2 v15 预览比例构图：按色块数量分档（2/3/4/5 色），形状面积 = 份额 × 预览区面积
+ *    2 v16 预览构图：主色铺底 + 第 2 色英文主视觉 + 第 3 色起圆圈/圆环装饰（直径按份额递减、离边 ≥12px）
  *    3 标注无底衬 + 低饱和文字
  *    4 色块拖拽调序（Pointer Events，↑↓ 按钮已移除）
  *    5 列表缩略图色条真实颜色且高度非 0（v11 灰块的布局根因回归）
@@ -17,7 +17,7 @@
  *    7 左滑操作按钮低饱和粉
  *  六 列表回读（新方案色条顺序）
  *  七 并排对比已下线（无入口 / 无路由）+ 搜索三口径（方案名模糊 / 色彩名模糊 / HEX 精准）
- *  八 PWA（manifest/title/图标像素/SW v15）
+ *  八 PWA（manifest/title/图标像素/SW v16）
  *  九 安全（令牌只发 api.github.com、不外发、不进 URL）
  *
  * 用法：
@@ -38,8 +38,6 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-// v15：直接复用构图模块的**真实轮廓**碰撞判定（Node ≥22.18 原生剥离 TS 类型）
-import { penetrationBetween, geometryOf } from '../src/utils/proportion.ts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,26 +49,6 @@ const TOKEN = 'pat-smoke-token-not-real';
 
 const results = [];
 let failed = 0;
-
-/**
- * 形状之间的最大穿透深度（px）——按真实轮廓判定（圆按圆、三角按三角形），
- * 不看包围盒，避免把圆/三角四角的空白误判成占位。
- */
-function maxPenetration(shapes) {
-  let max = 0;
-  for (let i = 0; i < shapes.length; i += 1) {
-    for (let j = i + 1; j < shapes.length; j += 1) {
-      const a = shapes[i];
-      const b = shapes[j];
-      const pen = penetrationBetween(
-        geometryOf(a.kind, a.cx, a.cy, a.size),
-        geometryOf(b.kind, b.cx, b.cy, b.size),
-      );
-      if (pen > max) max = pen;
-    }
-  }
-  return max;
-}
 
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail });
@@ -760,7 +738,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v15（3.5.0）', /v15/.test(settingsInfo.version) && /3\.5\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v16（3.6.0）', /v16/.test(settingsInfo.version) && /3\.6\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -984,65 +962,64 @@ async function main() {
 
     const preview = await page.evaluate(() => {
       const el = (id) => document.querySelector(`[data-testid="${id}"]`);
-      // v15：辅色不再是右侧竖列方块，而是 SVG 构图层里的圆 / 方块 / 三角
+      // v16：画面只有三类元素 —— 主色铺底 + 英文主视觉（第 2 色）+ 圆圈/圆环装饰（第 3 色起）
       const svg = el('editor-preview-composition');
-      const shapeEls = svg ? Array.from(svg.querySelectorAll('[data-share]')) : [];
-      const shapes = shapeEls.map((s) => {
-        const kind = s.getAttribute('data-shape');
+      const wordEl = el('editor-preview-word');
+      const subEl = el('editor-preview-subtitle');
+      const decorEls = svg ? Array.from(svg.querySelectorAll('[data-decor-kind]')) : [];
+      const decors = decorEls.map((s) => {
         const num = (a) => Number(s.getAttribute(a));
-        let cx = 0; let cy = 0; let size = 0; let area = 0;
-        let bx = 0; let by = 0; let bw = 0; let bh = 0;
-        if (kind === 'square') {
-          const w = num('width'); const h = num('height');
-          cx = num('x') + w / 2; cy = num('y') + h / 2; size = w; area = w * h;
-          bx = num('x'); by = num('y'); bw = w; bh = h;
-        } else if (kind === 'circle') {
-          const r = num('r');
-          cx = num('cx'); cy = num('cy'); size = r * 2; area = Math.PI * r * r;
-          bx = cx - r; by = cy - r; bw = r * 2; bh = r * 2;
-        } else {
-          const pts = (s.getAttribute('points') || '').trim().split(/\s+/).map((p) => p.split(',').map(Number));
-          let sum = 0;
-          for (let i = 0; i < pts.length; i += 1) {
-            const [x1, y1] = pts[i];
-            const [x2, y2] = pts[(i + 1) % pts.length];
-            sum += x1 * y2 - x2 * y1;
-          }
-          area = Math.abs(sum) / 2;
-          cx = (pts[0][0] + pts[1][0] + pts[2][0]) / 3;
-          cy = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
-          size = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-          const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
-          bx = Math.min(...xs); by = Math.min(...ys);
-          bw = Math.max(...xs) - bx; bh = Math.max(...ys) - by;
-        }
+        const r = num('r');
+        const stroke = num('data-stroke-width');
+        const cx = num('cx');
+        const cy = num('cy');
+        const diameter = num('data-diameter');
+        const outer = r + stroke / 2;
         return {
-          kind,
+          kind: s.getAttribute('data-decor-kind'),
           colorId: s.getAttribute('data-color-id'),
           hex: s.getAttribute('data-color-hex'),
           share: Number(s.getAttribute('data-share')),
-          cx, cy, size, area, bx, by, bw, bh,
+          cx, cy, r, stroke, diameter, outer,
+          bx: cx - outer, by: cy - outer, bw: outer * 2, bh: outer * 2,
         };
       });
+      const legend = el('editor-preview-legend');
+      const legendRows = legend
+        ? Array.from(legend.querySelectorAll('[data-testid^="editor-preview-legend-row-"]'))
+        : [];
       const previewEl = el('editor-preview');
       const pr = previewEl?.getBoundingClientRect();
       const wrap = el('editor-preview-wrap');
       const wr = wrap?.getBoundingClientRect();
       return {
-        primaryBg: getComputedStyle(el('editor-preview')).backgroundColor,
-        primaryHex: el('editor-preview-primary-hex')?.textContent?.trim(),
-        primaryName: el('editor-preview-primary-name')?.textContent?.trim(),
-        hasNumberNode: !!el('editor-preview-primary-number'),
-        primaryLabelText: (el('editor-preview-primary-label')?.textContent || '').replace(/\s+/g, ' ').trim(),
-        primaryTextColor: getComputedStyle(el('editor-preview-primary-label')).color,
-        primaryLabelBg: getComputedStyle(el('editor-preview-primary-label')).backgroundColor,
-        primaryLabelShadow: getComputedStyle(el('editor-preview-primary-label')).textShadow,
-        label0: (el('editor-preview-label-0')?.textContent || '').replace(/\s+/g, ' ').trim(),
-        label1: (el('editor-preview-label-1')?.textContent || '').replace(/\s+/g, ' ').trim(),
-        label0Color: getComputedStyle(el('editor-preview-label-0')).color,
-        label0Bg: getComputedStyle(el('editor-preview-label-0')).backgroundColor,
-        shapeCount: shapes.length,
-        shapes,
+        primaryBg: getComputedStyle(previewEl).backgroundColor,
+        primaryHex: previewEl?.getAttribute('data-primary-hex') || '',
+        decorCount: decorEls.length,
+        elementCount: Number(svg?.getAttribute('data-element-count') || 0),
+        textShare: Number(svg?.getAttribute('data-text-share') || 0),
+        word: {
+          text: wordEl?.textContent?.trim() || '',
+          fill: wordEl?.getAttribute('fill') || '',
+          colorId: wordEl?.getAttribute('data-color-id') || '',
+          share: Number(wordEl?.getAttribute('data-share') || 0),
+          fontSize: Number(wordEl?.getAttribute('data-font-size') || 0),
+          letterSpacing: wordEl?.getAttribute('letter-spacing') || '',
+          fontWeight: wordEl?.getAttribute('font-weight') || '',
+          fontFamily: wordEl?.getAttribute('font-family') || svg?.getAttribute('font-family') || '',
+        },
+        subtitle: {
+          text: subEl?.textContent?.trim() || '',
+          fill: subEl?.getAttribute('fill') || '',
+          fontSize: Number(subEl?.getAttribute('data-font-size') || 0),
+          letterSpacing: subEl?.getAttribute('letter-spacing') || '',
+        },
+        decors,
+        legendColor: legend ? getComputedStyle(legend).color : '',
+        legendBg: legend ? getComputedStyle(legend).backgroundColor : '',
+        legendShadow: legend ? getComputedStyle(legend).textShadow : '',
+        legendRowCount: legendRows.length,
+        legendRows: legendRows.map((r) => (r.textContent || '').replace(/\s+/g, '')),
         previewRadius: getComputedStyle(previewEl).borderTopLeftRadius,
         previewW: pr ? Math.round(pr.width) : 0,
         previewH: pr ? Math.round(pr.height) : 0,
@@ -1050,88 +1027,69 @@ async function main() {
         previewTop: pr ? Math.round(pr.top) : 0,
         wrapW: wr ? Math.round(wr.width) : 0,
         wrapMarginLeft: wrap ? getComputedStyle(wrap).marginLeft : '',
-        swatchGap: 0,
         vw: window.innerWidth,
       };
     });
     check('要求 3：预览主色铺满整个预览区（#FF69B4）', preview.primaryBg === 'rgb(255, 105, 180)', preview.primaryBg);
     check(
-      '要求 4：主色标注只有 HEX + 名称（无内部编号节点）',
-      !preview.hasNumberNode && preview.primaryHex === '#FF69B4' && preview.primaryName === '桃红' && !/color_\d+/.test(preview.primaryLabelText) && !/\d{3}/.test(preview.primaryLabelText),
-      `「${preview.primaryLabelText}」`,
+      'v16：三元素结构 —— 画面元素数 = 色块数（铺底 + 英文 + 装饰圆）',
+      preview.elementCount === 3 && preview.decorCount === 1 && Math.abs(preview.textShare - 0.3) < 1e-6,
+      `element=${preview.elementCount} decor=${preview.decorCount} textShare=${preview.textShare}`,
     );
     check(
-      'v12-3：主色标注无底衬（背景透明 / 无阴影）',
-      (preview.primaryLabelBg === 'rgba(0, 0, 0, 0)' || preview.primaryLabelBg === 'transparent') &&
-        preview.primaryLabelShadow === 'none',
-      `bg=${preview.primaryLabelBg} shadow=${preview.primaryLabelShadow}`,
+      'v16：英文主视觉取第 2 比例色（#FF0000），是 SVG <text>',
+      preview.word.fill === '#FF0000' && preview.word.colorId === 'color_003' &&
+        Math.abs(preview.word.share - 0.3) < 1e-6 && preview.subtitle.fill === '#FF0000',
+      `fill=${preview.word.fill} share=${preview.word.share} id=${preview.word.colorId}`,
     );
     check(
-      'v12-3：主色标注为低饱和文字（#FF69B4 上取深调 muted，非纯白 / 纯黑）',
-      preview.primaryTextColor === 'rgb(47, 35, 41)' &&
-        preview.primaryTextColor !== 'rgb(255, 255, 255)' &&
-        preview.primaryTextColor !== 'rgb(46, 46, 46)',
-      preview.primaryTextColor,
+      'v16：英文 = 主词 + 说明行，字重/字距分出层次',
+      /^[A-Z]{4,}$/.test(preview.word.text) && /^[A-Z ]+$/.test(preview.subtitle.text) &&
+        preview.word.fontWeight === '800' && preview.subtitle.letterSpacing !== preview.word.letterSpacing,
+      `${preview.word.text} / ${preview.subtitle.text} / ${preview.word.letterSpacing} vs ${preview.subtitle.letterSpacing}`,
     );
     check(
-      'v12-3：辅色标注同样无底衬 + 低饱和文字',
-      (preview.label0Bg === 'rgba(0, 0, 0, 0)' || preview.label0Bg === 'transparent') &&
-        preview.label0Color === 'rgb(47, 35, 41)',
-      `bg=${preview.label0Bg} color=${preview.label0Color}`,
-    );
-    check('v15：辅色形状数量 = 色块数 - 1（3 色 → 2 个形状）', preview.shapeCount === 2, `${preview.shapeCount} 个`);
-    check(
-      '要求 4：辅色标注只有 HEX + 名称（不含 003/008 这类编号）',
-      preview.label0 === '#FF0000 樱桃红' && preview.label1 === '#FF7F50 珊瑚' && !/\b00[38]\b/.test(`${preview.label0}${preview.label1}`),
-      `${preview.label0} | ${preview.label1}`,
-    );
-    // v15：3 色档 = 60 / 30 / 10 → 主色 60%（铺底露出）、辅色 30%（方块）、10%（圆）
-    const previewArea = preview.previewW * preview.previewH;
-    check(
-      'v15：3 色档份额 = 30% + 10%（顺序即色块顺序）',
-      preview.shapes.length === 2 &&
-        Math.abs(preview.shapes[0].share - 0.3) < 1e-6 &&
-        Math.abs(preview.shapes[1].share - 0.1) < 1e-6 &&
-        preview.shapes[0].colorId === 'color_003' &&
-        preview.shapes[1].colorId === 'color_008',
-      preview.shapes.map((s) => `${s.colorId}:${s.share}`).join(' | '),
+      'v16：英文用系统字体栈（不引外部字体文件）',
+      preview.word.fontFamily.includes('-apple-system') && !/http|\.woff/.test(preview.word.fontFamily),
+      preview.word.fontFamily,
     );
     check(
-      'v15：3 色档形状组合 = 方块 + 圆',
-      preview.shapes[0].kind === 'square' && preview.shapes[1].kind === 'circle',
-      preview.shapes.map((s) => s.kind).join(' | '),
+      'v16：第 3 色 = 装饰圆，颜色/份额 = color_008 / 10%',
+      preview.decors.length === 1 && preview.decors[0].colorId === 'color_008' &&
+        preview.decors[0].hex === '#FF7F50' && Math.abs(preview.decors[0].share - 0.1) < 1e-6,
+      preview.decors.map((d) => `${d.colorId}:${d.hex}:${d.share}`).join(' | '),
     );
     check(
-      'v15：每个形状面积 = 份额 × 预览区面积（30% / 10%）',
-      preview.shapes.every((s) => Math.abs(s.area - s.share * previewArea) / (s.share * previewArea) < 0.01),
-      preview.shapes
-        .map((s) => `${(s.area / previewArea * 100).toFixed(2)}% (期望 ${(s.share * 100).toFixed(0)}%)`)
-        .join(' | '),
-    );
-    const primaryVisible = 1 - preview.shapes.reduce((acc, s) => acc + s.area, 0) / previewArea;
-    check(
-      'v15：主色铺底露出的可见面积 = 60%（主色主导）',
-      Math.abs(primaryVisible - 0.6) < 0.005,
-      `${(primaryVisible * 100).toFixed(2)}%`,
+      'v16：装饰元素 = 描边圆环（ring 有描边宽度）',
+      preview.decors.every((d) => (d.kind === 'ring' ? d.stroke > 0 : d.stroke === 0)),
+      preview.decors.map((d) => `${d.kind}/stroke=${d.stroke}`).join(' | '),
     );
     check(
-      'v15：形状全部落在预览区内（不溢出）',
-      preview.shapes.every(
-        (s) =>
-          s.bx >= -1 &&
-          s.by >= -1 &&
-          s.bx + s.bw <= preview.previewW + 1 &&
-          s.by + s.bh <= preview.previewH + 1,
+      'v16：装饰圆离边 ≥ 12px（不贴边）',
+      preview.decors.every(
+        (d) =>
+          d.bx >= 11.5 &&
+          d.by >= 11.5 &&
+          d.bx + d.bw <= preview.previewW - 11.5 &&
+          d.by + d.bh <= preview.previewH - 11.5,
       ),
-      preview.shapes.map((s) => `${s.kind}(${s.bx.toFixed(0)},${s.by.toFixed(0)},${s.bw.toFixed(0)}x${s.bh.toFixed(0)})`).join(' | ') +
+      preview.decors.map((d) => `(${d.bx.toFixed(1)},${d.by.toFixed(1)},${d.bw.toFixed(1)}x${d.bh.toFixed(1)})`).join(' | ') +
         ` / 预览 ${preview.previewW}x${preview.previewH}`,
     );
-    const maxPen = maxPenetration(preview.shapes);
-    check('v15：形状之间互不遮挡（真实轮廓零穿透）', maxPen <= 0.5, `最大穿透 ${maxPen.toFixed(2)}px`);
     check(
-      'v15：辅色形状无描边白边 / 无阴影 / 无圆角',
-      preview.shapes.every((s) => s.kind === 'square' || s.kind === 'circle' || s.kind === 'triangle'),
-      preview.shapes.map((s) => s.kind).join(' | '),
+      'v16：标注保留 —— 每色一行 HEX + 名称，顺序同色块',
+      preview.legendRowCount === 3 &&
+        preview.legendRows[0] === '#FF69B4桃红' &&
+        preview.legendRows[1] === '#FF0000樱桃红' &&
+        preview.legendRows[2] === '#FF7F50珊瑚',
+      preview.legendRows.join(' | '),
+    );
+    check(
+      'v16：标注文字低饱和、无底衬（沿用 mutedTextOn 主色）',
+      (preview.legendBg === 'rgba(0, 0, 0, 0)' || preview.legendBg === 'transparent') &&
+        preview.legendShadow === 'none' &&
+        preview.legendColor === 'rgb(47, 35, 41)',
+      `bg=${preview.legendBg} shadow=${preview.legendShadow} color=${preview.legendColor}`,
     );
     check(
       '要求 3：预览区无圆角、铺满所在容器（负 margin 出血）',
@@ -1155,30 +1113,39 @@ async function main() {
     );
     await pointerDrag(page, 0, 2);
     await sleep(300);
-    const afterDrag = await page.evaluate(() => ({
-      bg: getComputedStyle(document.querySelector('[data-testid="editor-preview"]')).backgroundColor,
-      ids: Array.from(document.querySelectorAll('[data-testid^="color-row-"]')).map((r) => r.getAttribute('data-color-id')),
-      badgeFirst: (document.querySelector('[data-testid="color-row-0"]')?.innerText || '').includes('主色'),
-      shapes: Array.from(
-        document.querySelectorAll('[data-testid="editor-preview-composition"] [data-share]'),
-      ).map((s) => ({
-        colorId: s.getAttribute('data-color-id'),
-        share: Number(s.getAttribute('data-share')),
-      })),
-    }));
+    const afterDrag = await page.evaluate(() => {
+      const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+      const svg = el('editor-preview-composition');
+      return {
+        bg: getComputedStyle(el('editor-preview')).backgroundColor,
+        ids: Array.from(document.querySelectorAll('[data-testid^="color-row-"]')).map((r) => r.getAttribute('data-color-id')),
+        badgeFirst: (document.querySelector('[data-testid="color-row-0"]')?.innerText || '').includes('主色'),
+        word: {
+          colorId: el('editor-preview-word')?.getAttribute('data-color-id') || '',
+          share: Number(el('editor-preview-word')?.getAttribute('data-share') || 0),
+        },
+        decors: svg
+          ? Array.from(svg.querySelectorAll('[data-decor-kind]')).map((s) => ({
+              colorId: s.getAttribute('data-color-id'),
+              share: Number(s.getAttribute('data-share')),
+              kind: s.getAttribute('data-decor-kind'),
+            }))
+          : [],
+      };
+    });
     check(
       'v12-4：按住手柄把主色拖到最下方 → 第 2 色成为主色（#FF0000）',
       afterDrag.bg === 'rgb(255, 0, 0)' && afterDrag.ids.join(',') === 'color_003,color_008,color_002',
       `${afterDrag.bg} ${afterDrag.ids.join(',')}`,
     );
     check(
-      'v15：拖拽调序后份额跟着顺序走（30% / 10% 落到新的第 2、3 个色块）',
-      afterDrag.shapes.length === 2 &&
-        afterDrag.shapes[0].colorId === 'color_008' &&
-        Math.abs(afterDrag.shapes[0].share - 0.3) < 1e-6 &&
-        afterDrag.shapes[1].colorId === 'color_002' &&
-        Math.abs(afterDrag.shapes[1].share - 0.1) < 1e-6,
-      afterDrag.shapes.map((s) => `${s.colorId}:${s.share}`).join(' | '),
+      'v16：拖拽调序后份额跟着顺序走（英文取新的第 2 色 30%，装饰圆取新的第 3 色 10%）',
+      afterDrag.word.colorId === 'color_008' &&
+        Math.abs(afterDrag.word.share - 0.3) < 1e-6 &&
+        afterDrag.decors.length === 1 &&
+        afterDrag.decors[0].colorId === 'color_002' &&
+        Math.abs(afterDrag.decors[0].share - 0.1) < 1e-6,
+      `word=${afterDrag.word.colorId}:${afterDrag.word.share} decor=${afterDrag.decors.map((d) => `${d.colorId}:${d.share}`).join(' | ')}`,
     );
     check('v12-4：主色徽标跟随换到第 1 行', afterDrag.badgeFirst === true, String(afterDrag.badgeFirst));
     await shot(page, '02b-editor-drag-reorder.png');
@@ -1199,11 +1166,16 @@ async function main() {
       const cr = content?.getBoundingClientRect();
       const lr = large?.getBoundingClientRect();
       const nav = document.querySelector('[data-testid="bottom-nav"]');
+      const word = el('editor-preview-large-word');
+      const decorEls = el('editor-preview-large-composition')
+        ? Array.from(el('editor-preview-large-composition').querySelectorAll('[data-decor-kind]'))
+        : [];
       return {
         bg: getComputedStyle(large).backgroundColor,
-        hasNumberNode: !!el('editor-preview-large-primary-number'),
-        hex: el('editor-preview-large-primary-hex')?.textContent?.trim(),
-        name: el('editor-preview-large-primary-name')?.textContent?.trim(),
+        wordText: word?.textContent?.trim() || '',
+        wordFill: word?.getAttribute('fill') || '',
+        decorCount: decorEls.length,
+        legendRows: el('editor-preview-large-legend')?.getAttribute('data-row-count') || '',
         overlayPadding: getComputedStyle(overlay).padding,
         contentRadius: getComputedStyle(content).borderTopLeftRadius,
         contentW: cr ? Math.round(cr.width) : 0,
@@ -1216,9 +1188,13 @@ async function main() {
       };
     });
     check(
-      '要求 3/4：大图预览主色铺底，标注只有 HEX + 名称',
-      largeInfo.bg === 'rgb(255, 105, 180)' && !largeInfo.hasNumberNode && largeInfo.hex === '#FF69B4' && largeInfo.name === '桃红',
-      `${largeInfo.bg} ${largeInfo.hex} ${largeInfo.name}`,
+      '要求 3/4：大图预览主色铺底 + 英文主视觉 + 装饰圆 + 标注齐全',
+      largeInfo.bg === 'rgb(255, 105, 180)' &&
+        largeInfo.wordText.length > 0 &&
+        largeInfo.wordFill === '#FF0000' &&
+        largeInfo.decorCount === 1 &&
+        largeInfo.legendRows === '3',
+      `${largeInfo.bg} word=${largeInfo.wordText}/${largeInfo.wordFill} decor=${largeInfo.decorCount} legend=${largeInfo.legendRows}`,
     );
     check(
       '要求 3：大图预览铺满整个视口（无留白 / 无圆角）',
@@ -1488,7 +1464,7 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v15', cacheName === 'color-scheme-v15', cacheName);
+    check('SW 缓存版本递增为 v16', cacheName === 'color-scheme-v16', cacheName);
     // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
     // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
     // 但仍然全局确认没有引入这类不兼容写法）
