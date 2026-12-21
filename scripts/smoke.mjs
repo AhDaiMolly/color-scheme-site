@@ -537,7 +537,7 @@ async function main() {
     // ---------------------------------------------------------------- 二
     console.log('\n【二】色彩库');
     const cardCount = await page.$$eval('[data-testid^="color-card-"]', (els) => els.length);
-    check('色彩库渲染 350 色卡（v14 第二轮加密扩充后）', cardCount === 350, `实际 ${cardCount} 张`);
+    check('色彩库渲染 364 色卡（350 策展 + 14 自定义）', cardCount === 364, `实际 ${cardCount} 张`);
     const totalText = await page.$eval('[data-testid="color-total"]', (el) => el.textContent || '');
     check('显示色卡总数', /共\s*\d+\s*色/.test(totalText), totalText.trim());
 
@@ -738,7 +738,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v16（3.6.0）', /v16/.test(settingsInfo.version) && /3\.6\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v17（3.7.0）', /v17/.test(settingsInfo.version) && /3\.7\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -1464,7 +1464,7 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v16', cacheName === 'color-scheme-v16', cacheName);
+    check('SW 缓存版本递增为 v17', cacheName === 'color-scheme-v17', cacheName);
     // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
     // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
     // 但仍然全局确认没有引入这类不兼容写法）

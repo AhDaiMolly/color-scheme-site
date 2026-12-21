@@ -6,6 +6,12 @@
 //   保证「数据口径 = 代码口径」，避免筛选结果与算法不一致。
 // 修改色彩库请改本文件后执行 `node scripts/gen-colors.mjs` 重新生成 src/data/colors.json。
 //
+// 自定义色（v17 新增）：
+//   表项可带第三个布尔值 true 标记 isCustom（用户登记配色方案时带入的色）。
+//   自定义色**只追加在表尾**，同样遵守「不改变已有 colorId」的红线：
+//   追加后的 id 为 color_351…color_364，已有 350 个色卡的 id 与 HEX 均不变。
+//   标记位让客户端能区分「策展色」与「用户自定义色」。
+//
 // 运行要求：Node ≥ 22.18（原生支持 .ts 类型擦除，脚本直接复用 color.ts 的算法实现，不做二次实现）。
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,7 +27,7 @@ if (major < 22 || (major === 22 && minor < 18)) {
 
 const { deriveHueGroup, deriveLightnessGroup } = await import('../src/utils/color.ts');
 
-/** @type {[name: string, hex: string][]} 名称 + HEX，顺序即 colorId 顺序 */
+/** @type {[name: string, hex: string, isCustom?: boolean][]} 名称 + HEX（+ 自定义标记），顺序即 colorId 顺序 */
 const MASTER = [
   ['樱花粉', 'FFB6C1'],
   ['桃红', 'FF69B4'],
@@ -375,16 +381,34 @@ const MASTER = [
   ['墨紫红', '3B0D24'],
   ['墨赭', '441D04'],
   ['玄青', '012832'],
+
+  // ===== 自定义色（v17）=====
+  // 用户登记的 6 组配色方案带入的 14 个色；只追加在表尾，已有 colorId 不变。
+  ['深钴蓝', '0032A8', true],
+  ['草叶绿', '018D3E', true],
+  ['奶油米白', 'FDF7E6', true],
+  ['品牌正红', 'E71506', true],
+  ['电光蓝', '0131CD', true],
+  ['电光黄绿', 'B9FC01', true],
+  ['深夜藏蓝', '14213D', true],
+  ['暖米白', 'F4EDE0', true],
+  ['柔珊瑚', 'FF6B5B', true],
+  ['墨夜黑', '0B0B0C', true],
+  ['荧光柠檬', 'C6F432', true],
+  ['深林绿', '1F3D2B', true],
+  ['亚麻卡其', 'E8DCC4', true],
+  ['蓝调紫罗兰', '8B5CF6', true],
 ];
 
-const colors = MASTER.map(([name, hex], i) => ({
+const colors = MASTER.map(([name, hex, isCustom], i) => ({
   id: `color_${String(i + 1).padStart(3, '0')}`,
   name,
   hex,
   // 分组一律由算法计算，不手工维护
   hueGroup: deriveHueGroup(hex),
   lightnessGroup: deriveLightnessGroup(hex),
-  isCustom: false,
+  // 表项第三位显式传 true 才是自定义色；策展色一律 false
+  isCustom: isCustom === true,
 }));
 
 // 生成前自检：HEX 不重复（同一 HEX 出现两次会让两张色卡大图完全相同）

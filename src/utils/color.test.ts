@@ -20,8 +20,8 @@ import type { ColorItem } from '../types';
 const colors = colorsRaw as ColorItem[];
 
 describe('色彩库数据完整性（AC-C1）', () => {
-  it('预置色卡数量 = 350（v14 第二轮加密扩充后锁定，防增减未同步）', () => {
-    expect(colors.length).toBe(350);
+  it('预置色卡数量 = 364（350 策展色 + 14 自定义色，v17 扩充后锁定，防增减未同步）', () => {
+    expect(colors.length).toBe(364);
   });
 
   it('所有色卡字段完整、HEX 为 6 位大写且不含 #', () => {
@@ -29,7 +29,7 @@ describe('色彩库数据完整性（AC-C1）', () => {
       expect(c.id).toMatch(/^color_\d{3}$/);
       expect(c.name.length).toBeGreaterThan(0);
       expect(c.hex).toMatch(/^[0-9A-F]{6}$/);
-      expect(c.isCustom).toBe(false);
+      expect(typeof c.isCustom).toBe('boolean');
       expect(['light', 'medium', 'dark']).toContain(c.lightnessGroup);
       expect(
         [
@@ -40,9 +40,47 @@ describe('色彩库数据完整性（AC-C1）', () => {
     }
   });
 
+  it('isCustom 标记正确：前 350 个策展色为 false，尾部 14 个自定义色为 true', () => {
+    const curated = colors.filter((c) => !c.isCustom);
+    const custom = colors.filter((c) => c.isCustom);
+    expect(curated.length).toBe(350);
+    expect(custom.length).toBe(14);
+    // 自定义色一律追加在表尾（保证既有 colorId 不位移）
+    expect(custom.map((c) => c.id)).toEqual(
+      Array.from({ length: 14 }, (_, i) => `color_${String(351 + i).padStart(3, '0')}`),
+    );
+    // 策展色全部在前
+    expect(curated.every((c) => Number(c.id.slice(6)) <= 350)).toBe(true);
+  });
+
   it('colorId 唯一', () => {
     const ids = new Set(colors.map((c) => c.id));
     expect(ids.size).toBe(colors.length);
+  });
+
+  it('v17 自定义色的 HEX 逐字符锁定（方案登记依赖精确色值）', () => {
+    const expected: Record<string, string> = {
+      color_351: '0032A8',
+      color_352: '018D3E',
+      color_353: 'FDF7E6',
+      color_354: 'E71506',
+      color_355: '0131CD',
+      color_356: 'B9FC01',
+      color_357: '14213D',
+      color_358: 'F4EDE0',
+      color_359: 'FF6B5B',
+      color_360: '0B0B0C',
+      color_361: 'C6F432',
+      color_362: '1F3D2B',
+      color_363: 'E8DCC4',
+      color_364: '8B5CF6',
+    };
+    for (const [id, hex] of Object.entries(expected)) {
+      const c = colors.find((x) => x.id === id)!;
+      expect(c).toBeDefined();
+      expect(c.hex).toBe(hex);
+      expect(c.isCustom).toBe(true);
+    }
   });
 
   it('HEX 不重复（同一 HEX 不出现在两张色卡上）', () => {
@@ -67,11 +105,11 @@ describe('色彩库数据完整性（AC-C1）', () => {
     expect([...new Set(dupes)]).toEqual([]);
   });
 
-  it('colorId 连续且顺延（color_001 ~ color_350，无跳号无冲突）', () => {
+  it('colorId 连续且顺延（color_001 ~ color_364，无跳号无冲突）', () => {
     const expected = Array.from({ length: colors.length }, (_, i) => `color_${String(i + 1).padStart(3, '0')}`);
     expect(colors.map((c) => c.id)).toEqual(expected);
     expect(colors[0].id).toBe('color_001');
-    expect(colors[colors.length - 1].id).toBe('color_350');
+    expect(colors[colors.length - 1].id).toBe('color_364');
   });
 
   it('编号与架构方案 §3.2 数据契约一致（color_001=樱花粉、color_002=桃红）', () => {
