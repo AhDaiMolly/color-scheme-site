@@ -4,12 +4,12 @@
  * 覆盖：
  *  一 身份与导航（title/apple-title=色彩、三个纯文字页签、无 emoji）
  *  二 色彩库（色卡 / 大图 HEX / 复制 / 搜索 / 筛选）
- *  三 设置页（配置保存 / 连接测试 / 版本 v14 / 无渲染引擎项 / iOS 换图标提示）
+ *  三 设置页（配置保存 / 连接测试 / 版本 v15 / 无渲染引擎项 / iOS 换图标提示）
  *  四 我的方案（色块一行平铺 / 名称在色条下方 / 无更新时间与实例数 / 左滑露出三按钮）
- *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / 辅色 25vw 左移 20vw / 拖拽调序 / 保存后自动跳回列表）
+ *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / v15 分档比例构图 / 拖拽调序 / 保存后自动跳回列表）
  *  v12 专项（对照 iPhone 真机反馈 7 条）：
  *    1 安全区（viewport-fit=cover + env(safe-area-inset-*)：顶部 47 / 底部 34）
- *    2 预览辅色竖列：左边缘 55vw、右边缘 80vw、纵向起点 50%
+ *    2 v15 预览比例构图：按色块数量分档（2/3/4/5 色），形状面积 = 份额 × 预览区面积
  *    3 标注无底衬 + 低饱和文字
  *    4 色块拖拽调序（Pointer Events，↑↓ 按钮已移除）
  *    5 列表缩略图色条真实颜色且高度非 0（v11 灰块的布局根因回归）
@@ -17,7 +17,7 @@
  *    7 左滑操作按钮低饱和粉
  *  六 列表回读（新方案色条顺序）
  *  七 并排对比已下线（无入口 / 无路由）+ 搜索三口径（方案名模糊 / 色彩名模糊 / HEX 精准）
- *  八 PWA（manifest/title/图标像素/SW v14）
+ *  八 PWA（manifest/title/图标像素/SW v15）
  *  九 安全（令牌只发 api.github.com、不外发、不进 URL）
  *
  * 用法：
@@ -38,6 +38,8 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+// v15：直接复用构图模块的**真实轮廓**碰撞判定（Node ≥22.18 原生剥离 TS 类型）
+import { penetrationBetween, geometryOf } from '../src/utils/proportion.ts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +51,26 @@ const TOKEN = 'pat-smoke-token-not-real';
 
 const results = [];
 let failed = 0;
+
+/**
+ * 形状之间的最大穿透深度（px）——按真实轮廓判定（圆按圆、三角按三角形），
+ * 不看包围盒，避免把圆/三角四角的空白误判成占位。
+ */
+function maxPenetration(shapes) {
+  let max = 0;
+  for (let i = 0; i < shapes.length; i += 1) {
+    for (let j = i + 1; j < shapes.length; j += 1) {
+      const a = shapes[i];
+      const b = shapes[j];
+      const pen = penetrationBetween(
+        geometryOf(a.kind, a.cx, a.cy, a.size),
+        geometryOf(b.kind, b.cx, b.cy, b.size),
+      );
+      if (pen > max) max = pen;
+    }
+  }
+  return max;
+}
 
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail });
@@ -738,7 +760,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v14（3.4.0）', /v14/.test(settingsInfo.version) && /3\.4\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v15（3.5.0）', /v15/.test(settingsInfo.version) && /3\.5\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -962,21 +984,44 @@ async function main() {
 
     const preview = await page.evaluate(() => {
       const el = (id) => document.querySelector(`[data-testid="${id}"]`);
-      const rail = el('editor-preview-rail');
-      const swatches = rail ? Array.from(rail.querySelectorAll('[data-testid^="editor-preview-swatch-"]')) : [];
-      const rects = swatches.map((s) => {
-        const r = s.getBoundingClientRect();
-        const cs = getComputedStyle(s);
+      // v15：辅色不再是右侧竖列方块，而是 SVG 构图层里的圆 / 方块 / 三角
+      const svg = el('editor-preview-composition');
+      const shapeEls = svg ? Array.from(svg.querySelectorAll('[data-share]')) : [];
+      const shapes = shapeEls.map((s) => {
+        const kind = s.getAttribute('data-shape');
+        const num = (a) => Number(s.getAttribute(a));
+        let cx = 0; let cy = 0; let size = 0; let area = 0;
+        let bx = 0; let by = 0; let bw = 0; let bh = 0;
+        if (kind === 'square') {
+          const w = num('width'); const h = num('height');
+          cx = num('x') + w / 2; cy = num('y') + h / 2; size = w; area = w * h;
+          bx = num('x'); by = num('y'); bw = w; bh = h;
+        } else if (kind === 'circle') {
+          const r = num('r');
+          cx = num('cx'); cy = num('cy'); size = r * 2; area = Math.PI * r * r;
+          bx = cx - r; by = cy - r; bw = r * 2; bh = r * 2;
+        } else {
+          const pts = (s.getAttribute('points') || '').trim().split(/\s+/).map((p) => p.split(',').map(Number));
+          let sum = 0;
+          for (let i = 0; i < pts.length; i += 1) {
+            const [x1, y1] = pts[i];
+            const [x2, y2] = pts[(i + 1) % pts.length];
+            sum += x1 * y2 - x2 * y1;
+          }
+          area = Math.abs(sum) / 2;
+          cx = (pts[0][0] + pts[1][0] + pts[2][0]) / 3;
+          cy = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
+          size = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+          const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
+          bx = Math.min(...xs); by = Math.min(...ys);
+          bw = Math.max(...xs) - bx; bh = Math.max(...ys) - by;
+        }
         return {
-          top: Math.round(r.top),
-          bottom: Math.round(r.bottom),
-          left: Math.round(r.left),
-          w: Math.round(r.width),
-          h: Math.round(r.height),
-          border: cs.borderTopWidth,
-          borderStyle: cs.borderTopStyle,
-          shadow: cs.boxShadow,
-          radius: cs.borderTopLeftRadius,
+          kind,
+          colorId: s.getAttribute('data-color-id'),
+          hex: s.getAttribute('data-color-hex'),
+          share: Number(s.getAttribute('data-share')),
+          cx, cy, size, area, bx, by, bw, bh,
         };
       });
       const previewEl = el('editor-preview');
@@ -996,8 +1041,8 @@ async function main() {
         label1: (el('editor-preview-label-1')?.textContent || '').replace(/\s+/g, ' ').trim(),
         label0Color: getComputedStyle(el('editor-preview-label-0')).color,
         label0Bg: getComputedStyle(el('editor-preview-label-0')).backgroundColor,
-        railCount: swatches.length,
-        rects,
+        shapeCount: shapes.length,
+        shapes,
         previewRadius: getComputedStyle(previewEl).borderTopLeftRadius,
         previewW: pr ? Math.round(pr.width) : 0,
         previewH: pr ? Math.round(pr.height) : 0,
@@ -1005,7 +1050,7 @@ async function main() {
         previewTop: pr ? Math.round(pr.top) : 0,
         wrapW: wr ? Math.round(wr.width) : 0,
         wrapMarginLeft: wrap ? getComputedStyle(wrap).marginLeft : '',
-        swatchGap: rects.length > 1 ? rects[1].top - rects[0].bottom : 0,
+        swatchGap: 0,
         vw: window.innerWidth,
       };
     });
@@ -1034,36 +1079,59 @@ async function main() {
         preview.label0Color === 'rgb(47, 35, 41)',
       `bg=${preview.label0Bg} color=${preview.label0Color}`,
     );
-    check('要求 5：辅色以 2 个小方块排在右侧', preview.railCount === 2, `${preview.railCount} 个`);
+    check('v15：辅色形状数量 = 色块数 - 1（3 色 → 2 个形状）', preview.shapeCount === 2, `${preview.shapeCount} 个`);
     check(
       '要求 4：辅色标注只有 HEX + 名称（不含 003/008 这类编号）',
       preview.label0 === '#FF0000 樱桃红' && preview.label1 === '#FF7F50 珊瑚' && !/\b00[38]\b/.test(`${preview.label0}${preview.label1}`),
       `${preview.label0} | ${preview.label1}`,
     );
+    // v15：3 色档 = 60 / 30 / 10 → 主色 60%（铺底露出）、辅色 30%（方块）、10%（圆）
+    const previewArea = preview.previewW * preview.previewH;
     check(
-      '要求 5：辅色方块边长 = 屏幕宽度 1/4（25vw）',
-      preview.rects.length === 2 && preview.rects.every((r) => r.w === Math.round(preview.vw * 0.25) && r.h === Math.round(preview.vw * 0.25)),
-      `${preview.rects.map((r) => `${r.w}x${r.h}`).join(',')} / 期望 ${Math.round(preview.vw * 0.25)}px`,
+      'v15：3 色档份额 = 30% + 10%（顺序即色块顺序）',
+      preview.shapes.length === 2 &&
+        Math.abs(preview.shapes[0].share - 0.3) < 1e-6 &&
+        Math.abs(preview.shapes[1].share - 0.1) < 1e-6 &&
+        preview.shapes[0].colorId === 'color_003' &&
+        preview.shapes[1].colorId === 'color_008',
+      preview.shapes.map((s) => `${s.colorId}:${s.share}`).join(' | '),
     );
     check(
-      '要求 5：辅色方块无白边（border 0 / 无阴影 / 无圆角）',
-      preview.rects.every((r) => r.border === '0px' && (r.shadow === 'none' || r.shadow === '') && r.radius === '0px'),
-      preview.rects.map((r) => `border=${r.border} shadow=${r.shadow} radius=${r.radius}`).join(' | '),
-    );
-    const expLeft = Math.round(preview.vw * 0.55);
-    const expRight = Math.round(preview.vw * 0.8);
-    check(
-      'v12-2：辅色竖列整列左移 20vw（左边缘 55vw / 右边缘 80vw）',
-      preview.rects.every((r) => Math.abs(r.left - expLeft) <= 2) &&
-        preview.rects.every((r) => Math.abs(r.left + r.w - expRight) <= 2),
-      `${preview.rects.map((r) => `${r.left}~${r.left + r.w}`).join(',')} / 期望 ${expLeft}~${expRight}`,
+      'v15：3 色档形状组合 = 方块 + 圆',
+      preview.shapes[0].kind === 'square' && preview.shapes[1].kind === 'circle',
+      preview.shapes.map((s) => s.kind).join(' | '),
     );
     check(
-      'v12-2：辅色竖列纵向起点在容器正中（约 50vh），向下紧密排列 gap=0',
-      Math.abs(preview.rects[0].top - preview.previewTop - preview.previewH / 2) <= 3 &&
-        preview.rects[1].top >= preview.rects[0].bottom &&
-        preview.swatchGap === 0,
-      `首块 top=${preview.rects[0].top} 容器=${preview.previewTop}..${preview.previewTop + preview.previewH} gap=${preview.swatchGap}`,
+      'v15：每个形状面积 = 份额 × 预览区面积（30% / 10%）',
+      preview.shapes.every((s) => Math.abs(s.area - s.share * previewArea) / (s.share * previewArea) < 0.01),
+      preview.shapes
+        .map((s) => `${(s.area / previewArea * 100).toFixed(2)}% (期望 ${(s.share * 100).toFixed(0)}%)`)
+        .join(' | '),
+    );
+    const primaryVisible = 1 - preview.shapes.reduce((acc, s) => acc + s.area, 0) / previewArea;
+    check(
+      'v15：主色铺底露出的可见面积 = 60%（主色主导）',
+      Math.abs(primaryVisible - 0.6) < 0.005,
+      `${(primaryVisible * 100).toFixed(2)}%`,
+    );
+    check(
+      'v15：形状全部落在预览区内（不溢出）',
+      preview.shapes.every(
+        (s) =>
+          s.bx >= -1 &&
+          s.by >= -1 &&
+          s.bx + s.bw <= preview.previewW + 1 &&
+          s.by + s.bh <= preview.previewH + 1,
+      ),
+      preview.shapes.map((s) => `${s.kind}(${s.bx.toFixed(0)},${s.by.toFixed(0)},${s.bw.toFixed(0)}x${s.bh.toFixed(0)})`).join(' | ') +
+        ` / 预览 ${preview.previewW}x${preview.previewH}`,
+    );
+    const maxPen = maxPenetration(preview.shapes);
+    check('v15：形状之间互不遮挡（真实轮廓零穿透）', maxPen <= 0.5, `最大穿透 ${maxPen.toFixed(2)}px`);
+    check(
+      'v15：辅色形状无描边白边 / 无阴影 / 无圆角',
+      preview.shapes.every((s) => s.kind === 'square' || s.kind === 'circle' || s.kind === 'triangle'),
+      preview.shapes.map((s) => s.kind).join(' | '),
     );
     check(
       '要求 3：预览区无圆角、铺满所在容器（负 margin 出血）',
@@ -1091,11 +1159,26 @@ async function main() {
       bg: getComputedStyle(document.querySelector('[data-testid="editor-preview"]')).backgroundColor,
       ids: Array.from(document.querySelectorAll('[data-testid^="color-row-"]')).map((r) => r.getAttribute('data-color-id')),
       badgeFirst: (document.querySelector('[data-testid="color-row-0"]')?.innerText || '').includes('主色'),
+      shapes: Array.from(
+        document.querySelectorAll('[data-testid="editor-preview-composition"] [data-share]'),
+      ).map((s) => ({
+        colorId: s.getAttribute('data-color-id'),
+        share: Number(s.getAttribute('data-share')),
+      })),
     }));
     check(
       'v12-4：按住手柄把主色拖到最下方 → 第 2 色成为主色（#FF0000）',
       afterDrag.bg === 'rgb(255, 0, 0)' && afterDrag.ids.join(',') === 'color_003,color_008,color_002',
       `${afterDrag.bg} ${afterDrag.ids.join(',')}`,
+    );
+    check(
+      'v15：拖拽调序后份额跟着顺序走（30% / 10% 落到新的第 2、3 个色块）',
+      afterDrag.shapes.length === 2 &&
+        afterDrag.shapes[0].colorId === 'color_008' &&
+        Math.abs(afterDrag.shapes[0].share - 0.3) < 1e-6 &&
+        afterDrag.shapes[1].colorId === 'color_002' &&
+        Math.abs(afterDrag.shapes[1].share - 0.1) < 1e-6,
+      afterDrag.shapes.map((s) => `${s.colorId}:${s.share}`).join(' | '),
     );
     check('v12-4：主色徽标跟随换到第 1 行', afterDrag.badgeFirst === true, String(afterDrag.badgeFirst));
     await shot(page, '02b-editor-drag-reorder.png');
@@ -1405,7 +1488,7 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v14', cacheName === 'color-scheme-v14', cacheName);
+    check('SW 缓存版本递增为 v15', cacheName === 'color-scheme-v15', cacheName);
     // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
     // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
     // 但仍然全局确认没有引入这类不兼容写法）

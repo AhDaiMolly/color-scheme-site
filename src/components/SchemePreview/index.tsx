@@ -1,5 +1,14 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ColorItem } from '../../types';
 import { mutedTextOn } from '../../utils/color';
+import {
+  colorUnderPoint,
+  composeComposition,
+  estimateLabelSize,
+  pickPrimaryLabelZone,
+  resolveShapeLabels,
+  trianglePoints,
+} from '../../utils/proportion';
 import styles from './SchemePreview.module.css';
 
 export interface SchemePreviewProps {
@@ -10,13 +19,27 @@ export interface SchemePreviewProps {
   testId?: string;
 }
 
+type ShapeSvgProps = {
+  key: string;
+  'data-testid': string;
+  'data-color-id': string;
+  'data-color-hex': string;
+  'data-shape': string;
+  'data-share': number;
+  fill: string;
+};
+
 /**
- * 方案预览（v12）：
- * - 主色（colors[0]）铺满整个视口；
- * - 辅色（colors[1..]）以 25vw 见方的小方块竖向排列（无白边、无描边、无阴影、gap = 0），
- *   起点在容器正中（预览页容器 = 视口 ⇒ 约 50vh 屏幕正中），整列左移 20vw（占 55vw~80vw）；
- * - 标注只给两项：**HEX 十六进制 + 色彩名称**（不再出现 color_002 这类内部编号）；
- * - 标注**不带底衬**，文字用低饱和度颜色（按主色亮度选深/浅两档）。
+ * 方案预览（v15）：按色块数量分档的**比例构图**。
+ *
+ * - 主色（colors[0]）铺满整个视口作底；
+ * - 辅色（colors[1..]）按分档比例表用 **圆 / 方块 / 三角** 组合呈现，
+ *   每个形状的**面积 = 该色份额 × 预览区面积**（见 utils/proportion.ts）；
+ *   于是主色铺底露出的部分正好等于主色份额（60-30-10 的视觉比例成立）。
+ * - 标注仍是 **HEX + 色彩名称** 两项、**无底衬**、**低饱和文字色**，
+ *   位置跟着形状走（贴在形状外沿，小份额色的标注放在邻近处保证可读）。
+ *
+ * 渲染用 SVG（三角 = polygon），不依赖实验性 CSS 特性，iOS 兼容。
  */
 export function SchemePreview({
   colors,
@@ -24,21 +47,56 @@ export function SchemePreview({
   testId = 'scheme-preview',
 }: SchemePreviewProps) {
   const primary = colors[0];
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+
+  // 量出预览容器尺寸（编辑页小预览 / 全屏大预览都靠它自适应）
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const w = Math.round(r.width);
+      const h = Math.round(r.height);
+      setBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  const layout = useMemo(() => {
+    if (!primary || box.w <= 0 || box.h <= 0) return null;
+    const shapes = composeComposition(colors.length, box.w, box.h);
+    const { w: lw, h: lh } = estimateLabelSize(box.w, box.h);
+    const primaryZone = pickPrimaryLabelZone(shapes, box.w, box.h, lw, lh);
+    const labels = resolveShapeLabels(shapes, box.w, box.h, lw, lh, primaryZone);
+    return { shapes, primaryZone, labels };
+  }, [primary, colors.length, box.w, box.h]);
 
   if (!primary) {
     return (
-      <div className={styles.preview} data-testid={testId} data-color-count="0">
+      <div
+        ref={hostRef}
+        className={styles.preview}
+        data-testid={testId}
+        data-color-count="0"
+      >
         <div className={styles.empty}>还没有选择颜色</div>
       </div>
     );
   }
 
-  // v12：低饱和度文字色（深/浅两档按主色亮度自动选），不再是纯黑 / 纯白
-  const textColor = mutedTextOn(primary.hex);
-  const secondary = colors.slice(1);
+  const hexes = colors.map((c) => c.hex);
 
   return (
     <div
+      ref={hostRef}
       className={styles.preview}
       data-testid={testId}
       data-color-count={colors.length}
@@ -48,11 +106,67 @@ export function SchemePreview({
     >
       <div className={styles.primary} data-testid={`${testId}-primary`} />
 
-      {showLabels && (
+      {layout && (
+        <svg
+          className={styles.composition}
+          data-testid={`${testId}-composition`}
+          data-shape-count={layout.shapes.length}
+          width={box.w}
+          height={box.h}
+          viewBox={`0 0 ${box.w} ${box.h}`}
+          role="presentation"
+          focusable="false"
+        >
+          {layout.shapes.map((s) => {
+            const item = colors[s.colorIndex];
+            const hex = `#${item.hex}`;
+            const common: ShapeSvgProps = {
+              key: `${s.colorIndex}-${s.kind}`,
+              'data-testid': `${testId}-swatch-${s.colorIndex - 1}`,
+              'data-color-id': item.id,
+              'data-color-hex': hex,
+              'data-shape': s.kind,
+              'data-share': s.share,
+              fill: hex,
+            };
+            if (s.kind === 'square') {
+              return (
+                <rect
+                  {...common}
+                  x={s.box.x}
+                  y={s.box.y}
+                  width={s.size}
+                  height={s.size}
+                />
+              );
+            }
+            if (s.kind === 'circle') {
+              return <circle {...common} cx={s.cx} cy={s.cy} r={s.size / 2} />;
+            }
+            return (
+              <polygon {...common} points={trianglePoints(s.cx, s.cy, s.size)} />
+            );
+          })}
+        </svg>
+      )}
+
+      {showLabels && layout && (
         <div
           className={styles.primaryLabel}
           data-testid={`${testId}-primary-label`}
-          style={{ color: textColor }}
+          data-side={layout.primaryZone.side}
+          style={{
+            left: layout.primaryZone.x,
+            top: layout.primaryZone.y,
+            color: mutedTextOn(
+              colorUnderPoint(
+                layout.shapes,
+                hexes,
+                layout.primaryZone.sampleX,
+                layout.primaryZone.sampleY,
+              ),
+            ),
+          }}
         >
           <span data-testid={`${testId}-primary-hex`}>#{primary.hex}</span>
           {' '}
@@ -60,33 +174,27 @@ export function SchemePreview({
         </div>
       )}
 
-      {secondary.length > 0 && (
-        <div className={styles.rail} data-testid={`${testId}-rail`}>
-          {secondary.map((c, i) => (
-            <div className={styles.railItem} key={`${c.id}-${i}`}>
-              {showLabels && (
-                <span
-                  className={styles.railLabel}
-                  data-testid={`${testId}-label-${i}`}
-                  data-color-id={c.id}
-                  style={{ color: textColor }}
-                >
-                  <span data-testid={`${testId}-hex-${i}`}>#{c.hex}</span>
-                  {' '}
-                  <span data-testid={`${testId}-name-${i}`}>{c.name}</span>
-                </span>
-              )}
-              <span
-                className={styles.swatch}
-                data-testid={`${testId}-swatch-${i}`}
-                data-color-id={c.id}
-                data-color-hex={`#${c.hex}`}
-                style={{ backgroundColor: `#${c.hex}` }}
-              />
+      {showLabels &&
+        layout &&
+        layout.labels.map((l) => {
+          const item = colors[l.colorIndex];
+          const under = colorUnderPoint(layout.shapes, hexes, l.sampleX, l.sampleY);
+          return (
+            <div
+              key={l.colorIndex}
+              className={styles.shapeLabel}
+              data-testid={`${testId}-label-${l.colorIndex - 1}`}
+              data-color-id={item.id}
+              data-side={l.side}
+              style={{ left: l.x, top: l.y, color: mutedTextOn(under) }}
+            >
+              <span data-testid={`${testId}-hex-${l.colorIndex - 1}`}>#{item.hex}</span>
+              {' '}
+              <span data-testid={`${testId}-name-${l.colorIndex - 1}`}>{item.name}</span>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })}
+
     </div>
   );
 }

@@ -8,83 +8,58 @@
   isolation: isolate;
 }
 
-/* 主色全屏铺底 */
+/* 主色全屏铺底（底色由 JSX 内联 backgroundColor 设置） */
 .primary {
   position: absolute;
   inset: 0;
   background: transparent;
 }
 
-/* 主色标注（v12）：**去掉底衬**，文字直接用低饱和度颜色（由 mutedTextOn 决定深/浅档） */
+/* v15：比例构图层（SVG）
+ * - 尺寸 = 预览容器像素尺寸，viewBox 与 1:1 对应，形状不会被拉伸；
+ * - pointer-events:none —— 预览容器在编辑页是可点击的（点开全屏），不能被图形挡住；
+ * - 只用 <rect> / <circle> / <polygon>，无实验性 CSS 特性，iOS 兼容。 */
+.composition {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* 主色标注：HEX + 名称、无底衬、低饱和文字色；位置由构图算法落在空闲的角 */
 .primaryLabel {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
   z-index: 2;
-  max-width: 70%;
   padding: 4px 0;
   font-size: 13px;
   line-height: 1.45;
   font-weight: 600;
   letter-spacing: 0.02em;
-  background: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  text-shadow: none;
-}
-
-/* 辅色小方块（v12）
- * - 竖向起点：容器正中（预览页容器 = 视口 ⇒ 约 50vh 屏幕正中），向下排列；
- * - 横向：整列左移 20vw（1/5 屏宽），占 55vw~80vw，单块 25vw，gap = 0。 */
-.rail {
-  position: absolute;
-  top: 50%;
-  right: 20vw;
-  bottom: auto;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 0;
-  align-items: flex-start;
-  width: 25vw;
-}
-
-.railItem {
-  position: relative;
-  width: 25vw;
-  height: 25vw;
-  margin: 0;
-  padding: 0;
-}
-
-/* 辅色方块：边长 = 屏幕宽度的 1/4（25vw），无白边 / 无描边 / 无阴影 */
-.swatch {
-  position: absolute;
-  inset: 0;
-  width: 25vw;
-  height: 25vw;
-  flex: 0 0 25vw;
-  border: none;
-  outline: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-/* 辅色标注（v12）：无底衬，低饱和度文字色 */
-.railLabel {
-  position: absolute;
-  right: calc(100% + 8px);
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 2px 0;
-  font-size: 11px;
-  line-height: 1.35;
-  font-weight: 600;
   white-space: nowrap;
   background: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  text-shadow: none;
+  pointer-events: none;
+}
+
+/* 辅色标注：贴在对应形状外沿，无底衬、低饱和文字色 */
+.shapeLabel {
+  position: absolute;
+  z-index: 2;
+  padding: 2px 0;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-shadow: none;
+  pointer-events: none;
 }
 
 /* 空态：还没选色 */

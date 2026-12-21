@@ -1,8 +1,39 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from '../hooks/useApp';
 import SchemeEditor from './SchemeEditor';
+
+/**
+ * v15：预览构图按容器像素尺寸算形状面积，jsdom 里 getBoundingClientRect 全是 0
+ * → 构图层不会渲染。这里只给预览容器一个固定尺寸，其余元素保持原行为。
+ */
+const PREVIEW_BOX = { w: 390, h: 844 };
+const originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
+
+beforeAll(() => {
+  Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const id = this.getAttribute?.('data-testid') ?? '';
+    if (id.startsWith('editor-preview')) {
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: PREVIEW_BOX.w,
+        bottom: PREVIEW_BOX.h,
+        width: PREVIEW_BOX.w,
+        height: PREVIEW_BOX.h,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+    return originalGetBoundingClientRect.call(this);
+  };
+});
+
+afterAll(() => {
+  Element.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+});
 
 // jsdom 没有 PointerEvent 构造器；补一个最小实现，让 pointerdown / move / up
 // 能带上 pointerId / pointerType / clientY（拖拽调序测试依赖这几个字段）。
@@ -128,7 +159,7 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
     expect(screen.getByTestId('color-row-1').textContent).not.toContain('主色');
   });
 
-  it('预览实时联动：主色铺底 + 辅色右侧小方块', async () => {
+  it('预览实时联动：主色铺底 + 按数量分档的比例构图（v15）', async () => {
     renderEditor();
     await pick('color_002');
     await pick('color_003');
@@ -136,12 +167,15 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
 
     const preview = screen.getByTestId('editor-preview');
     expect(preview.style.backgroundColor).toBe('rgb(255, 105, 180)');
-    expect(screen.getByTestId('editor-preview-rail')).toBeTruthy();
-    expect(
-      screen
-        .getByTestId('editor-preview-rail')
-        .querySelectorAll('[data-testid^="editor-preview-swatch-"]'),
-    ).toHaveLength(2);
+    // v15：辅色不再排成右侧竖列，而是按 3 色档 60/30/10 画成方块 + 圆
+    const composition = screen.getByTestId('editor-preview-composition');
+    expect(composition.getAttribute('data-shape-count')).toBe('2');
+    const swatches = composition.querySelectorAll('[data-testid^="editor-preview-swatch-"]');
+    expect(swatches).toHaveLength(2);
+    expect(swatches[0].getAttribute('data-shape')).toBe('square');
+    expect(Number(swatches[0].getAttribute('data-share'))).toBeCloseTo(0.3, 10);
+    expect(swatches[1].getAttribute('data-shape')).toBe('circle');
+    expect(Number(swatches[1].getAttribute('data-share'))).toBeCloseTo(0.1, 10);
     // 标注只有 HEX + 名称，没有内部编号
     expect(screen.getByTestId('editor-preview-primary-hex').textContent).toBe('#FF69B4');
     expect(screen.getByTestId('editor-preview-primary-name').textContent).toBe('桃红');
@@ -460,7 +494,7 @@ describe('v11 多选选色流程', () => {
     );
     expect(
       screen
-        .getByTestId('editor-preview-rail')
+        .getByTestId('editor-preview-composition')
         .querySelectorAll('[data-testid^="editor-preview-swatch-"]'),
     ).toHaveLength(1);
   });
