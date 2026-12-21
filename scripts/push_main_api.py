@@ -69,20 +69,18 @@ def main():
     final_tree = r['sha']
     print(f'Final tree: {final_tree}')
 
-    commit = api('POST', '/git/commits', {
-        'message': 'feat: 图标重绘 + 方案流程 10 条界面改造 (v11 / 3.1.0)\n\n'
-                   '- 新图标：浅米色底 + 不规则彩色方块错位叠加（180/192/512/maskable 全套重绘）\n'
-                   '- 新增方案改为多选色块：点选即加入、再点取消，按点选顺序入方案（2~5，第 1 个为主色）\n'
-                   '- 方案预览全屏铺满视口（去卡片边距/圆角/留白），编辑页与详情页一致\n'
-                   '- 预览标注只保留 HEX + 色彩名称，去掉内部编号\n'
-                   '- 辅色块去白边/描边/阴影，右侧竖向无缝排列，边长 25vw\n'
-                   '- 下线并排对比功能（路由、入口、勾选计数与相关测试）\n'
-                   '- 新增方案名称默认置空，空名统一兜底显示「未命名方案」\n'
-                   '- 应用内页签改纯文字（色彩库 / 我的方案 / 设置）\n'
-                   '- 我的方案列表：色块一行平铺、方案名在下方、去掉更新时间与实例图数量、按钮左滑露出\n'
-                   '- 我的方案搜索：方案名模糊 + 色彩名称模糊 + HEX 精准匹配\n'
-                   '- SW CACHE_NAME v11，APP_VERSION v11（3.1.0）',
+    # 提交信息取自本地 HEAD（git log -1 --format=%B），避免脚本里写死旧版本文案
+    import subprocess
+    try:
+        message = subprocess.run(['git', 'log', '-1', '--format=%B'],
+                                 cwd=str(ROOT), capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        message = f'chore: 更新 {BRANCH} 分支内容'
+    if not message:
+        message = f'chore: 更新 {BRANCH} 分支内容'
 
+    commit = api('POST', '/git/commits', {
+        'message': message,
         'tree': final_tree,
         'parents': [parent_sha],
     })
