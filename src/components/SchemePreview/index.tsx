@@ -110,6 +110,54 @@ export function SchemePreview({
           role="presentation"
           focusable="false"
         >
+          {/*
+            其余比例色：实心圆 / 描边圆环做装饰。
+            **先画装饰、后画英文** —— 3 色档两件装饰挂在文字上下角，
+            要的就是「被字体遮挡一点点」（字压在圆上），靠的就是这个绘制顺序。
+          */}
+          {layout.decorations.map((d, idx) => {
+            const item = colors[d.colorIndex];
+            const hex = `#${item.hex}`;
+            const key = `decor-${idx}-${d.colorIndex}`;
+            if (d.kind === 'ring') {
+              return (
+                <circle
+                  key={key}
+                  data-testid={`${testId}-decor-${idx}`}
+                  data-decor-kind="ring"
+                  data-decor-family={d.family}
+                  data-color-id={item.id}
+                  data-color-hex={hex}
+                  data-share={d.share}
+                  data-diameter={d.diameter}
+                  data-stroke-width={d.strokeWidth}
+                  cx={d.cx}
+                  cy={d.cy}
+                  r={d.diameter / 2}
+                  fill="none"
+                  stroke={hex}
+                  strokeWidth={d.strokeWidth}
+                />
+              );
+            }
+            return (
+              <circle
+                key={key}
+                data-testid={`${testId}-decor-${idx}`}
+                data-decor-kind="disc"
+                data-decor-family={d.family}
+                data-color-id={item.id}
+                data-color-hex={hex}
+                data-share={d.share}
+                data-diameter={d.diameter}
+                cx={d.cx}
+                cy={d.cy}
+                r={d.diameter / 2}
+                fill={hex}
+              />
+            );
+          })}
+
           {/* 主视觉英文：主字（第二比例色） */}
           <text
             key="poster-word"
@@ -145,48 +193,6 @@ export function SchemePreview({
           >
             {layout.text.subtitle}
           </text>
-
-          {/* 其余比例色：实心圆 / 描边圆环做装饰 */}
-          {layout.decorations.map((d) => {
-            const item = colors[d.colorIndex];
-            const hex = `#${item.hex}`;
-            const key = `decor-${d.colorIndex}`;
-            if (d.kind === 'ring') {
-              return (
-                <circle
-                  key={key}
-                  data-testid={`${testId}-decor-${d.colorIndex - 2}`}
-                  data-decor-kind="ring"
-                  data-color-id={item.id}
-                  data-color-hex={hex}
-                  data-share={d.share}
-                  data-diameter={d.diameter}
-                  data-stroke-width={d.strokeWidth}
-                  cx={d.cx}
-                  cy={d.cy}
-                  r={d.diameter / 2}
-                  fill="none"
-                  stroke={hex}
-                  strokeWidth={d.strokeWidth}
-                />
-              );
-            }
-            return (
-              <circle
-                key={key}
-                data-testid={`${testId}-decor-${d.colorIndex - 2}`}
-                data-decor-kind="disc"
-                data-color-id={item.id}
-                data-color-hex={hex}
-                data-share={d.share}
-                data-diameter={d.diameter}
-                cx={d.cx}
-                cy={d.cy}
-                r={d.diameter / 2}
-                fill={hex}
-              />
-            );
-          })}
         </svg>
       )}
 

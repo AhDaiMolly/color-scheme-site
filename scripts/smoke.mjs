@@ -4,12 +4,13 @@
  * 覆盖：
  *  一 身份与导航（title/apple-title=色彩、三个纯文字页签、无 emoji）
  *  二 色彩库（色卡 / 大图 HEX / 复制 / 搜索 / 筛选）
- *  三 设置页（配置保存 / 连接测试 / 版本 v16 / 无渲染引擎项 / iOS 换图标提示）
+ *  三 设置页（配置保存 / 连接测试 / 版本 v18 / 无渲染引擎项 / iOS 换图标提示）
  *  四 我的方案（色块一行平铺 / 名称在色条下方 / 无更新时间与实例数 / 左滑露出三按钮）
  *  五 新增方案（多选选色 / 名称默认空 / 全屏预览 / 标注无底色低饱和文字 / v16 主色铺底+英文+圆环构图 / 拖拽调序 / 保存后自动跳回列表）
  *  v12 专项（对照 iPhone 真机反馈 7 条）：
  *    1 安全区（viewport-fit=cover + env(safe-area-inset-*)：顶部 47 / 底部 34）
- *    2 v16 预览构图：主色铺底 + 第 2 色英文主视觉 + 第 3 色起圆圈/圆环装饰（直径按份额递减、离边 ≥12px）
+ *    2 v18 预览构图（全色档统一语法）：主色铺底 + 第 2 色英文主视觉（上下居中靠左）+ 第 3 色起圆圈/圆环装饰
+ *      （每色拆环 87% + 点 13%，环挂右上、点挂左下、沿对角线一字排开、离边 ≥12px、互不重叠、垫在文字下层）
  *    3 标注无底衬 + 低饱和文字
  *    4 色块拖拽调序（Pointer Events，↑↓ 按钮已移除）
  *    5 列表缩略图色条真实颜色且高度非 0（v11 灰块的布局根因回归）
@@ -290,6 +291,132 @@ async function shot(page, name) {
   await page.screenshot({ path: file });
   console.log(`  📷 ${file}`);
   return file;
+}
+
+/**
+ * 读取方案预览的构图度量（v18 口径）。
+ *
+ * 抽成独立函数：v18 要对 2/3/4/5 四档取**同一组**度量、断言**同一套**语法，
+ * 内联写法只能覆盖一个档位。
+ *
+ * @param {string} prefix 预览 testId 前缀
+ *        'editor-preview' = 编辑页内嵌预览；'editor-preview-large' = 全屏大预览（= 设备视口）
+ */
+async function readComposition(page, prefix = 'editor-preview') {
+  return page.evaluate((p) => {
+    const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+    // v18：画面三类元素 —— 主色铺底 + 英文主视觉（第 2 色）+ 圆环/实心圆装饰（第 3 色起）
+    const svg = el(`${p}-composition`);
+    const wordEl = el(`${p}-word`);
+    const subEl = el(`${p}-subtitle`);
+    const decorEls = svg ? Array.from(svg.querySelectorAll('[data-decor-kind]')) : [];
+    const decors = decorEls.map((s) => {
+      const num = (a) => Number(s.getAttribute(a));
+      const r = num('r');
+      const stroke = num('data-stroke-width');
+      const cx = num('cx');
+      const cy = num('cy');
+      const diameter = num('data-diameter');
+      const outer = r + stroke / 2;
+      return {
+        kind: s.getAttribute('data-decor-kind'),
+        family: s.getAttribute('data-decor-family'),
+        colorId: s.getAttribute('data-color-id'),
+        hex: s.getAttribute('data-color-hex'),
+        share: Number(s.getAttribute('data-share')),
+        cx,
+        cy,
+        r,
+        stroke,
+        diameter,
+        outer,
+        bx: cx - outer,
+        by: cy - outer,
+        bw: outer * 2,
+        bh: outer * 2,
+      };
+    });
+    const legend = el(`${p}-legend`);
+    const legendRows = legend
+      ? Array.from(legend.querySelectorAll(`[data-testid^="${p}-legend-row-"]`))
+      : [];
+    const previewEl = el(p);
+    const pr = previewEl?.getBoundingClientRect();
+    const previewW = pr ? Math.round(pr.width) : 0;
+    const previewH = pr ? Math.round(pr.height) : 0;
+    // v18：出血容器（预览块父元素）——编辑器里预览用负 margin 铺满卡片
+    const wrap = el(`${p}-wrap`);
+    const wr = wrap?.getBoundingClientRect();
+    const wrapW = wr ? Math.round(wr.width) : 0;
+    const wrapMarginLeft = wrap ? getComputedStyle(wrap).marginLeft : '';
+    // 留白口径同 poster.ts：posterMargin = round(clamp(min(W,H) × 0.085, 16, 44))
+    const margin = Math.round(Math.min(Math.max(Math.min(previewW, previewH) * 0.085, 16), 44));
+    const wordBaseline = Number(wordEl?.getAttribute('y') || 0);
+    const wordFontSize = Number(wordEl?.getAttribute('data-font-size') || 0);
+    const subBaseline = Number(subEl?.getAttribute('y') || 0);
+    const subFontSize = Number(subEl?.getAttribute('data-font-size') || 0);
+    const wordTop = wordBaseline - wordFontSize * 0.72;
+    const bboxOf = (node) => {
+      try {
+        const b = node?.getBBox();
+        return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : { x: 0, y: 0, width: 0, height: 0 };
+      } catch {
+        return { x: 0, y: 0, width: 0, height: 0 };
+      }
+    };
+    // 主词字形盒（浏览器实测，用于判断装饰挂在字形的哪一角）
+    const wordBox = bboxOf(wordEl);
+    const subBox = bboxOf(subEl);
+    const lr = legend?.getBoundingClientRect();
+    // SVG 子元素顺序 = 绘制顺序（后画的压住先画的）
+    const svgChildren = svg ? Array.from(svg.children).map((c) => c.tagName.toLowerCase()) : [];
+    return {
+      primaryBg: getComputedStyle(previewEl).backgroundColor,
+      primaryHex: previewEl?.getAttribute('data-primary-hex') || '',
+      decorCount: decorEls.length,
+      elementCount: Number(svg?.getAttribute('data-element-count') || 0),
+      textShare: Number(svg?.getAttribute('data-text-share') || 0),
+      word: {
+        text: wordEl?.textContent?.trim() || '',
+        fill: wordEl?.getAttribute('fill') || '',
+        colorId: wordEl?.getAttribute('data-color-id') || '',
+        share: Number(wordEl?.getAttribute('data-share') || 0),
+        fontSize: wordFontSize,
+        letterSpacing: wordEl?.getAttribute('letter-spacing') || '',
+        fontWeight: wordEl?.getAttribute('font-weight') || '',
+        fontFamily: wordEl?.getAttribute('font-family') || svg?.getAttribute('font-family') || '',
+      },
+      subtitle: {
+        text: subEl?.textContent?.trim() || '',
+        fill: subEl?.getAttribute('fill') || '',
+        fontSize: subFontSize,
+        letterSpacing: subEl?.getAttribute('letter-spacing') || '',
+      },
+      decors,
+      legendColor: legend ? getComputedStyle(legend).color : '',
+      legendBg: legend ? getComputedStyle(legend).backgroundColor : '',
+      legendShadow: legend ? getComputedStyle(legend).textShadow : '',
+      legendRowCount: legendRows.length,
+      legendRows: legendRows.map((r) => (r.textContent || '').replace(/\s+/g, '')),
+      legendTop: lr && pr ? Math.round(lr.top - pr.top) : 0,
+      legendBottom: lr && pr ? Math.round(lr.bottom - pr.top) : 0,
+      previewRadius: getComputedStyle(previewEl).borderTopLeftRadius,
+      previewW,
+      wrapW,
+      wrapMarginLeft,
+      previewH,
+      margin,
+      wordTop,
+      wordBaseline,
+      wordX: Number(wordEl?.getAttribute('x') || 0),
+      subBaseline,
+      subX: Number(subEl?.getAttribute('x') || 0),
+      wordBox,
+      subBox,
+      svgChildren,
+      vw: window.innerWidth,
+    };
+  }, prefix);
 }
 
 async function main() {
@@ -738,7 +865,7 @@ async function main() {
         stored: localStorage.getItem('cs.github.token') || '',
       };
     });
-    check('设置页版本号为 v17（3.7.0）', /v17/.test(settingsInfo.version) && /3\.7\.0/.test(settingsInfo.version), settingsInfo.version);
+    check('设置页版本号为 v18（3.8.0）', /v18/.test(settingsInfo.version) && /3\.8\.0/.test(settingsInfo.version), settingsInfo.version);
     check('设置页已移除「渲染引擎」诊断项', !settingsInfo.body.includes('渲染引擎'), settingsInfo.body.includes('渲染引擎') ? '仍存在' : '已移除');
     check('设置页含 iOS 换图标说明', settingsInfo.iosNote.length > 0 && settingsInfo.iosNote.includes('主屏幕'), settingsInfo.iosNote.slice(0, 40));
     const storedHasToken = settingsInfo.stored.includes(TOKEN);
@@ -960,87 +1087,35 @@ async function main() {
     });
     check('第 1 个色块标注「主色」', primaryBadge.includes('主色'), primaryBadge.replace(/\s+/g, ' ').slice(0, 40));
 
-    const preview = await page.evaluate(() => {
-      const el = (id) => document.querySelector(`[data-testid="${id}"]`);
-      // v16：画面只有三类元素 —— 主色铺底 + 英文主视觉（第 2 色）+ 圆圈/圆环装饰（第 3 色起）
-      const svg = el('editor-preview-composition');
-      const wordEl = el('editor-preview-word');
-      const subEl = el('editor-preview-subtitle');
-      const decorEls = svg ? Array.from(svg.querySelectorAll('[data-decor-kind]')) : [];
-      const decors = decorEls.map((s) => {
-        const num = (a) => Number(s.getAttribute(a));
-        const r = num('r');
-        const stroke = num('data-stroke-width');
-        const cx = num('cx');
-        const cy = num('cy');
-        const diameter = num('data-diameter');
-        const outer = r + stroke / 2;
-        return {
-          kind: s.getAttribute('data-decor-kind'),
-          colorId: s.getAttribute('data-color-id'),
-          hex: s.getAttribute('data-color-hex'),
-          share: Number(s.getAttribute('data-share')),
-          cx, cy, r, stroke, diameter, outer,
-          bx: cx - outer, by: cy - outer, bw: outer * 2, bh: outer * 2,
-        };
-      });
-      const legend = el('editor-preview-legend');
-      const legendRows = legend
-        ? Array.from(legend.querySelectorAll('[data-testid^="editor-preview-legend-row-"]'))
-        : [];
-      const previewEl = el('editor-preview');
-      const pr = previewEl?.getBoundingClientRect();
-      const wrap = el('editor-preview-wrap');
-      const wr = wrap?.getBoundingClientRect();
-      return {
-        primaryBg: getComputedStyle(previewEl).backgroundColor,
-        primaryHex: previewEl?.getAttribute('data-primary-hex') || '',
-        decorCount: decorEls.length,
-        elementCount: Number(svg?.getAttribute('data-element-count') || 0),
-        textShare: Number(svg?.getAttribute('data-text-share') || 0),
-        word: {
-          text: wordEl?.textContent?.trim() || '',
-          fill: wordEl?.getAttribute('fill') || '',
-          colorId: wordEl?.getAttribute('data-color-id') || '',
-          share: Number(wordEl?.getAttribute('data-share') || 0),
-          fontSize: Number(wordEl?.getAttribute('data-font-size') || 0),
-          letterSpacing: wordEl?.getAttribute('letter-spacing') || '',
-          fontWeight: wordEl?.getAttribute('font-weight') || '',
-          fontFamily: wordEl?.getAttribute('font-family') || svg?.getAttribute('font-family') || '',
-        },
-        subtitle: {
-          text: subEl?.textContent?.trim() || '',
-          fill: subEl?.getAttribute('fill') || '',
-          fontSize: Number(subEl?.getAttribute('data-font-size') || 0),
-          letterSpacing: subEl?.getAttribute('letter-spacing') || '',
-        },
-        decors,
-        legendColor: legend ? getComputedStyle(legend).color : '',
-        legendBg: legend ? getComputedStyle(legend).backgroundColor : '',
-        legendShadow: legend ? getComputedStyle(legend).textShadow : '',
-        legendRowCount: legendRows.length,
-        legendRows: legendRows.map((r) => (r.textContent || '').replace(/\s+/g, '')),
-        previewRadius: getComputedStyle(previewEl).borderTopLeftRadius,
-        previewW: pr ? Math.round(pr.width) : 0,
-        previewH: pr ? Math.round(pr.height) : 0,
-        previewLeft: pr ? Math.round(pr.left) : 0,
-        previewTop: pr ? Math.round(pr.top) : 0,
-        wrapW: wr ? Math.round(wr.width) : 0,
-        wrapMarginLeft: wrap ? getComputedStyle(wrap).marginLeft : '',
-        vw: window.innerWidth,
-      };
-    });
+    const preview = await readComposition(page);
     check('要求 3：预览主色铺满整个预览区（#FF69B4）', preview.primaryBg === 'rgb(255, 105, 180)', preview.primaryBg);
     check(
-      'v16：三元素结构 —— 画面元素数 = 色块数（铺底 + 英文 + 装饰圆）',
-      preview.elementCount === 3 && preview.decorCount === 1 && Math.abs(preview.textShare - 0.3) < 1e-6,
+      'v16.1：三色档第三色拆两件 —— 元素 4 个 / 装饰 2 件 / 英文份额 30%',
+      preview.elementCount === 4 && preview.decorCount === 2 && Math.abs(preview.textShare - 0.3) < 1e-6,
       `element=${preview.elementCount} decor=${preview.decorCount} textShare=${preview.textShare}`,
+    );
+    check(
+      'v16.1：3 色档英文组上下居中（上下留白相等）+ 靠左',
+      Math.abs((preview.wordTop - preview.margin) - ((preview.previewH - preview.margin) - preview.subBaseline)) < 1.5,
+      `topGap=${(preview.wordTop - preview.margin).toFixed(1)} bottomGap=${(preview.previewH - preview.margin - preview.subBaseline).toFixed(1)} preview=${preview.previewW}x${preview.previewH}`,
     );
     check(
       'v16：英文主视觉取第 2 比例色（#FF0000），是 SVG <text>',
       preview.word.fill === '#FF0000' && preview.word.colorId === 'color_003' &&
         Math.abs(preview.word.share - 0.3) < 1e-6 && preview.subtitle.fill === '#FF0000',
       `fill=${preview.word.fill} share=${preview.word.share} id=${preview.word.colorId}`,
+    );
+    check(
+      'v18：英文组靠左（主词 / 说明行左边界 = 内容区左边界）',
+      Math.abs(preview.wordX - preview.margin) < 1.5 && Math.abs(preview.subX - preview.margin) < 1.5,
+      `wordX=${preview.wordX} subX=${preview.subX} margin=${preview.margin}`,
+    );
+    check(
+      'v18：装饰带锚点族标记（环=右上 / 点=左下）',
+      preview.decors.length === 2 &&
+        preview.decors[0].family === 'upper-right' &&
+        preview.decors[1].family === 'lower-left',
+      preview.decors.map((d) => `${d.kind}/${d.family}`).join(' | '),
     );
     check(
       'v16：英文 = 主词 + 说明行，字重/字距分出层次',
@@ -1054,15 +1129,61 @@ async function main() {
       preview.word.fontFamily,
     );
     check(
-      'v16：第 3 色 = 装饰圆，颜色/份额 = color_008 / 10%',
-      preview.decors.length === 1 && preview.decors[0].colorId === 'color_008' &&
-        preview.decors[0].hex === '#FF7F50' && Math.abs(preview.decors[0].share - 0.1) < 1e-6,
-      preview.decors.map((d) => `${d.colorId}:${d.hex}:${d.share}`).join(' | '),
+      'v16.1：第 3 色拆成「描边圆环 + 实心圆」两件，颜色同为 color_008，份额 8.7% + 1.3% = 10%',
+      preview.decors.length === 2 &&
+        preview.decors.every((d) => d.colorId === 'color_008' && d.hex === '#FF7F50') &&
+        Math.abs(preview.decors[0].share - 0.087) < 1e-6 &&
+        Math.abs(preview.decors[1].share - 0.013) < 1e-6 &&
+        Math.abs(preview.decors[0].share + preview.decors[1].share - 0.1) < 1e-6,
+      preview.decors.map((d) => `${d.kind}:${d.colorId}:${d.hex}:${d.share}`).join(' | '),
     );
     check(
-      'v16：装饰元素 = 描边圆环（ring 有描边宽度）',
-      preview.decors.every((d) => (d.kind === 'ring' ? d.stroke > 0 : d.stroke === 0)),
-      preview.decors.map((d) => `${d.kind}/stroke=${d.stroke}`).join(' | '),
+      'v16.1：装饰元素 = 描边圆环 + 实心圆（ring 有描边宽度、disc 没有），且大小不同',
+      preview.decors.map((d) => d.kind).join(',') === 'ring,disc' &&
+        preview.decors.every((d) => (d.kind === 'ring' ? d.stroke > 0 : d.stroke === 0)) &&
+        preview.decors[0].diameter > preview.decors[1].diameter,
+      preview.decors.map((d) => `${d.kind}/stroke=${d.stroke}/d=${d.diameter.toFixed(1)}`).join(' | '),
+    );
+    check(
+      'v16.1：遮挡靠绘制顺序 —— 两个装饰圆排在英文 <text> 之前（字压在圆上）',
+      preview.svgChildren.filter((t) => t === 'circle').length === 2 &&
+        preview.svgChildren.filter((t) => t === 'text').length === 2 &&
+        preview.svgChildren.lastIndexOf('circle') < preview.svgChildren.indexOf('text'),
+      preview.svgChildren.join(' > '),
+    );
+    check(
+      'v16.1：实心圆在英文组左下、圆环在主词右上（两者都被字形轻微压住）',
+      preview.wordBox.width > 0 &&
+        preview.decors[1].cx < preview.wordBox.x + preview.wordBox.width * 0.25 &&
+        preview.decors[1].cy > preview.wordBaseline &&
+        preview.decors[0].cx > preview.wordBox.x + preview.wordBox.width * 0.75 &&
+        preview.decors[0].cy < preview.wordBaseline,
+      `disc=(${preview.decors[1].cx.toFixed(1)},${preview.decors[1].cy.toFixed(1)}) ring=(${preview.decors[0].cx.toFixed(1)},${preview.decors[0].cy.toFixed(1)}) wordBox=${preview.wordBox.x.toFixed(1)}+${preview.wordBox.width.toFixed(1)} baseline=${preview.wordBaseline.toFixed(1)}`,
+    );
+    check(
+      'v16.1：两件装饰都与主词字形有交叠（轻微遮挡，不是零接触）',
+      preview.wordBox.width > 0 &&
+        (() => {
+          const near = (d) => {
+            const nx = Math.max(preview.wordBox.x, Math.min(d.cx, preview.wordBox.x + preview.wordBox.width));
+            const ny = Math.max(preview.wordBox.y, Math.min(d.cy, preview.wordBox.y + preview.wordBox.height));
+            return Math.hypot(d.cx - nx, d.cy - ny) < d.outer;
+          };
+          return preview.decors.every(near);
+        })(),
+      preview.decors
+        .map((d) => {
+          const nx = Math.max(preview.wordBox.x, Math.min(d.cx, preview.wordBox.x + preview.wordBox.width));
+          const ny = Math.max(preview.wordBox.y, Math.min(d.cy, preview.wordBox.y + preview.wordBox.height));
+          return `${d.kind}:${Math.hypot(d.cx - nx, d.cy - ny).toFixed(1)}/${d.outer.toFixed(1)}`;
+        })
+        .join(' | '),
+    );
+    check(
+      'v16.1：两件装饰彼此不重叠',
+      Math.hypot(preview.decors[0].cx - preview.decors[1].cx, preview.decors[0].cy - preview.decors[1].cy) >=
+        preview.decors[0].outer + preview.decors[1].outer - 0.5,
+      `dist=${Math.hypot(preview.decors[0].cx - preview.decors[1].cx, preview.decors[0].cy - preview.decors[1].cy).toFixed(1)}`,
     );
     check(
       'v16：装饰圆离边 ≥ 12px（不贴边）',
@@ -1139,13 +1260,14 @@ async function main() {
       `${afterDrag.bg} ${afterDrag.ids.join(',')}`,
     );
     check(
-      'v16：拖拽调序后份额跟着顺序走（英文取新的第 2 色 30%，装饰圆取新的第 3 色 10%）',
+      'v16.1：拖拽调序后份额跟着顺序走（英文取新的第 2 色 30%，装饰取新的第 3 色拆两件 8.7%+1.3%）',
       afterDrag.word.colorId === 'color_008' &&
         Math.abs(afterDrag.word.share - 0.3) < 1e-6 &&
-        afterDrag.decors.length === 1 &&
-        afterDrag.decors[0].colorId === 'color_002' &&
-        Math.abs(afterDrag.decors[0].share - 0.1) < 1e-6,
-      `word=${afterDrag.word.colorId}:${afterDrag.word.share} decor=${afterDrag.decors.map((d) => `${d.colorId}:${d.share}`).join(' | ')}`,
+        afterDrag.decors.length === 2 &&
+        afterDrag.decors.every((d) => d.colorId === 'color_002') &&
+        Math.abs(afterDrag.decors[0].share - 0.087) < 1e-6 &&
+        Math.abs(afterDrag.decors[1].share - 0.013) < 1e-6,
+      `word=${afterDrag.word.colorId}:${afterDrag.word.share} decor=${afterDrag.decors.map((d) => `${d.colorId}:${d.kind}:${d.share}`).join(' | ')}`,
     );
     check('v12-4：主色徽标跟随换到第 1 行', afterDrag.badgeFirst === true, String(afterDrag.badgeFirst));
     await shot(page, '02b-editor-drag-reorder.png');
@@ -1192,7 +1314,7 @@ async function main() {
       largeInfo.bg === 'rgb(255, 105, 180)' &&
         largeInfo.wordText.length > 0 &&
         largeInfo.wordFill === '#FF0000' &&
-        largeInfo.decorCount === 1 &&
+        largeInfo.decorCount === 2 &&
         largeInfo.legendRows === '3',
       `${largeInfo.bg} word=${largeInfo.wordText}/${largeInfo.wordFill} decor=${largeInfo.decorCount} legend=${largeInfo.legendRows}`,
     );
@@ -1212,6 +1334,275 @@ async function main() {
       el.dispatchEvent(new MouseEvent('click', { bubbles: true })),
     );
     await sleep(250);
+
+    // ---------------------------------------------------------------- v18
+    // v18：全色档（2 / 3 / 4 / 5）统一一套构图语法
+    //   英文组（CHROMA + A STUDY IN COLOR）：上下居中 + 靠左（v16 的「2 色居中 / 3~5 色沉左下」两套规则并存已消除）
+    //   其余比例色：各拆「描边圆环 87% + 实心圆 13%」两件装饰，圆环挂主词右上、实心圆挂英文组左下，
+    //   沿对角线一字排开，全部垫在英文下层（靠 SVG 绘制顺序）被字形轻微压住，离边 ≥12px、互不重叠。
+    //   几何断言在**全屏大预览**（= 设备视口 390×844）上做 —— 那是用户真正看到的画面尺寸。
+    console.log('\n【v18】全色档构图语法（2 / 3 / 4 / 5 色档）');
+
+    /** 读当前编辑页的色块顺序（色块行上的 data-color-id） */
+    const readRowIds = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-testid^="color-row-"]')).map((r) =>
+          r.getAttribute('data-color-id'),
+        ),
+      );
+
+    /** 打开全屏大预览 → 取度量 → 截图（可选）→ 关掉 */
+    const readLarge = async (shotName) => {
+      await dispatchClick(page, '[data-testid="editor-expand-preview"]');
+      await page.waitForSelector('[data-testid="editor-preview-large-composition"]');
+      await sleep(350);
+      const comp = await readComposition(page, 'editor-preview-large');
+      if (shotName) await shot(page, shotName);
+      await page.$eval('[data-testid="image-viewer-overlay"]', (el) =>
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+      );
+      await sleep(250);
+      return comp;
+    };
+
+    /** v18 逐档断言：同一套语法套在每一档上 */
+    const assertTier = (label, comp, rowIds, accentShares) => {
+      const n = rowIds.length;
+      const rings = comp.decors.filter((d) => d.kind === 'ring');
+      const discs = comp.decors.filter((d) => d.kind === 'disc');
+      const accentIds = rowIds.slice(2);
+
+      check(
+        `${label}：元素数 = 主词 + 说明行 + 装饰件（${2 + 2 * Math.max(0, n - 2)}）`,
+        comp.elementCount === 2 + comp.decorCount &&
+          comp.elementCount === 2 + 2 * Math.max(0, n - 2),
+        `element=${comp.elementCount} decor=${comp.decorCount} 色数=${n}`,
+      );
+      check(
+        `${label}：装饰件数 = 2×(色数−2) = ${2 * Math.max(0, n - 2)}`,
+        comp.decorCount === 2 * Math.max(0, n - 2),
+        `decor=${comp.decorCount}（环 ${rings.length} + 点 ${discs.length}）`,
+      );
+
+      // 英文组：上下居中 + 靠左（全色档统一口径）
+      const topGap = comp.wordTop - comp.margin;
+      const bottomGap = comp.previewH - comp.margin - comp.subBaseline;
+      check(
+        `${label}：英文组上下居中（上下留白相等）`,
+        Math.abs(topGap - bottomGap) < 1.5,
+        `topGap=${topGap.toFixed(1)} bottomGap=${bottomGap.toFixed(1)} 画布=${comp.previewW}×${comp.previewH}`,
+      );
+      check(
+        `${label}：英文组靠左（主词 / 说明行左边界 = 内容区左边界 ${comp.margin}）`,
+        Math.abs(comp.wordX - comp.margin) < 1.5 && Math.abs(comp.subX - comp.margin) < 1.5,
+        `wordX=${comp.wordX} subX=${comp.subX} margin=${comp.margin}`,
+      );
+
+      // 每个剩余色：环 87% + 点 13%，两件面积和 = 该色份额
+      const groups = new Map();
+      for (const d of comp.decors) {
+        if (!groups.has(d.colorId)) groups.set(d.colorId, []);
+        groups.get(d.colorId).push(d);
+      }
+      check(
+        `${label}：第 3~${n} 色各拆 2 件（1 环 + 1 点），无遗漏无重复`,
+        accentIds.length === accentShares.length &&
+          accentIds.every((id) => {
+            const list = groups.get(id) || [];
+            return (
+              list.length === 2 &&
+              list.filter((d) => d.kind === 'ring').length === 1 &&
+              list.filter((d) => d.kind === 'disc').length === 1
+            );
+          }) &&
+          [...groups.keys()].every((id) => accentIds.includes(id)),
+        `剩余色=${accentIds.join(',')} 分组=${[...groups.entries()]
+          .map(([k, v]) => `${k}:${v.map((d) => d.kind).join('+')}`)
+          .join(' | ')}`,
+      );
+      const r4 = (v) => Math.round(v * 10000) / 10000;
+      check(
+        `${label}：每件面积份额 = 该色份额×87%（环）/×13%（点），两件之和 = 该色份额`,
+        accentIds.every((id, i) => {
+          const list = groups.get(id) || [];
+          const ring = list.find((d) => d.kind === 'ring');
+          const disc = list.find((d) => d.kind === 'disc');
+          if (!ring || !disc) return false;
+          const total = accentShares[i];
+          return (
+            Math.abs(ring.share - r4(total * 0.87)) < 1e-9 &&
+            Math.abs(disc.share - r4(total * 0.13)) < 1e-9 &&
+            Math.abs(ring.share + disc.share - total) < 1e-9
+          );
+        }),
+        accentIds
+          .map((id, i) => {
+            const list = groups.get(id) || [];
+            const ring = list.find((d) => d.kind === 'ring');
+            const disc = list.find((d) => d.kind === 'disc');
+            return `${id}(${accentShares[i]})→环${ring ? ring.share : '-'}d${ring ? ring.diameter.toFixed(1) : '-'} + 点${disc ? disc.share : '-'}d${disc ? disc.diameter.toFixed(1) : '-'}`;
+          })
+          .join(' | '),
+      );
+
+      // 族归属 + 方位 + 对角线排布
+      check(
+        `${label}：圆环归「右上」族、实心圆归「左下」族`,
+        rings.every((d) => d.family === 'upper-right') && discs.every((d) => d.family === 'lower-left'),
+        comp.decors.map((d) => `${d.kind}/${d.family}`).join(' | '),
+      );
+      check(
+        `${label}：环在主词基线之上（右上带）、点在基线之下（左下带）`,
+        rings.every((d) => d.cy < comp.wordBaseline) && discs.every((d) => d.cy > comp.wordBaseline),
+        `baseline=${comp.wordBaseline.toFixed(1)} 环cy=[${rings.map((d) => d.cy.toFixed(1)).join(',')}] 点cy=[${discs.map((d) => d.cy.toFixed(1)).join(',')}]`,
+      );
+      check(
+        `${label}：环沿主词向左一字排开、点沿主词向右一字排开（左下→右上对角线）`,
+        rings.every((d, i) => i === 0 || d.cx < rings[i - 1].cx) &&
+          discs.every((d, i) => i === 0 || d.cx > discs[i - 1].cx),
+        `环x=[${rings.map((d) => d.cx.toFixed(1)).join(',')}] 点x=[${discs.map((d) => d.cx.toFixed(1)).join(',')}]`,
+      );
+      check(
+        `${label}：首环挂末字母右侧、首点挂首字母附近（锚点）`,
+        (rings.length === 0 || rings[0].cx > comp.wordBox.x + comp.wordBox.width * 0.75) &&
+          (discs.length === 0 || discs[0].cx < comp.wordBox.x + comp.wordBox.width * 0.25),
+        `首环x=${rings.length ? rings[0].cx.toFixed(1) : '-'} 首点x=${discs.length ? discs[0].cx.toFixed(1) : '-'} 字形盒=${comp.wordBox.x.toFixed(1)}+${comp.wordBox.width.toFixed(1)}`,
+      );
+
+      // 遮挡：靠绘制顺序（装饰先画、英文后画）+ 几何上伸进字形墨迹一点点
+      check(
+        `${label}：绘制顺序 = 装饰圆 → 主词 → 说明行（字压在装饰上）`,
+        comp.svgChildren.filter((t) => t === 'circle').length === comp.decorCount &&
+          comp.svgChildren.filter((t) => t === 'text').length === 2 &&
+          comp.svgChildren.lastIndexOf('circle') < comp.svgChildren.indexOf('text'),
+        comp.svgChildren.join(' > '),
+      );
+      const inkDist = (d) => {
+        const nx = Math.max(comp.wordBox.x, Math.min(d.cx, comp.wordBox.x + comp.wordBox.width));
+        const ny = Math.max(comp.wordBox.y, Math.min(d.cy, comp.wordBox.y + comp.wordBox.height));
+        return Math.hypot(d.cx - nx, d.cy - ny);
+      };
+      check(
+        `${label}：每件装饰都被主词字形压住（与字形墨迹相交，不是零接触）`,
+        comp.wordBox.width > 0 && comp.decors.every((d) => inkDist(d) < d.outer),
+        comp.decors.map((d) => `${d.kind}:${inkDist(d).toFixed(1)}/${d.outer.toFixed(1)}`).join(' | '),
+      );
+      check(
+        `${label}：装饰两两不重叠（含圆环外沿）`,
+        comp.decors.every((a, i) =>
+          comp.decors.every(
+            (b, j) =>
+              i >= j ||
+              Math.hypot(a.cx - b.cx, a.cy - b.cy) >= a.outer + b.outer - 0.5,
+          ),
+        ),
+        comp.decors
+          .map((a, i) =>
+            comp.decors
+              .map((b, j) =>
+                i < j
+                  ? `${a.kind}${i}-${b.kind}${j}:${Math.hypot(a.cx - b.cx, a.cy - b.cy).toFixed(1)}>=${(a.outer + b.outer).toFixed(1)}`
+                  : null,
+              )
+              .filter(Boolean)
+              .join(' '),
+          )
+          .join(' | '),
+      );
+      check(
+        `${label}：装饰离画布边缘 ≥ 12px`,
+        comp.decors.every(
+          (d) =>
+            d.bx >= 11.5 &&
+            d.by >= 11.5 &&
+            d.bx + d.bw <= comp.previewW - 11.5 &&
+            d.by + d.bh <= comp.previewH - 11.5,
+        ),
+        comp.decors
+          .map((d) => `(${d.bx.toFixed(1)},${d.by.toFixed(1)},${d.bw.toFixed(1)}×${d.bh.toFixed(1)})`)
+          .join(' | ') + ` / 画布 ${comp.previewW}×${comp.previewH}`,
+      );
+
+      // 标注（规格表）：每色一行，贴内容区底边
+      const rowH = Math.round(Math.min(Math.max(comp.previewH * 0.021, 15), 19));
+      check(
+        `${label}：标注每色一行（HEX + 名称），首行贴在内容区底边`,
+        comp.legendRowCount === n &&
+          Math.abs(comp.legendTop - (comp.previewH - comp.margin - n * rowH)) < 1.5,
+        `rows=${comp.legendRowCount} legendTop=${comp.legendTop} 期望=${comp.previewH - comp.margin - n * rowH}`,
+      );
+      check(
+        `${label}：标注内容与色块顺序一致`,
+        comp.legendRows.length === n,
+        comp.legendRows.join(' | '),
+      );
+    };
+
+    // ── 3 色档（当前状态）──
+    {
+      const ids = await readRowIds();
+      const comp = await readLarge('v18-tier-3color.png');
+      assertTier('3 色档', comp, ids, [0.1]);
+      check('v18：3 色档英文份额 = 30%', Math.abs(comp.textShare - 0.3) < 1e-6, `textShare=${comp.textShare}`);
+    }
+
+    // ── 2 色档：移除第 3 个色块 ──
+    await dispatchClick(page, '[data-testid="color-remove-2"]');
+    await sleep(300);
+    {
+      const ids = await readRowIds();
+      const comp = await readLarge('v18-tier-2color.png');
+      assertTier('2 色档', comp, ids, []);
+      check('v18：2 色档无装饰（没有剩余比例色）', comp.decorCount === 0, `decor=${comp.decorCount}`);
+    }
+
+    // ── 回到 3 色，再加到 4 色 ──
+    await dispatchClick(page, '[data-testid="add-color-button"]');
+    await page.waitForSelector('[data-testid="color-picker-overlay"]');
+    await dispatchClick(page, '[data-testid="color-card-color_008"]');
+    await sleep(250);
+    await dispatchClick(page, '[data-testid="color-picker-done"]');
+    await sleep(350);
+    {
+      const ids = await readRowIds();
+      check('v18：重新加入第 3 色后回到 3 色', ids.length === 3, ids.join(','));
+    }
+    await dispatchClick(page, '[data-testid="add-color-button"]');
+    await page.waitForSelector('[data-testid="color-picker-overlay"]');
+    await dispatchClick(page, '[data-testid="color-card-color_009"]');
+    await sleep(250);
+    await dispatchClick(page, '[data-testid="color-picker-done"]');
+    await sleep(350);
+    {
+      const ids = await readRowIds();
+      const comp = await readLarge('v18-tier-4color.png');
+      assertTier('4 色档', comp, ids, [0.15, 0.05]);
+    }
+
+    // ── 5 色档：再加第 5 色 ──
+    await dispatchClick(page, '[data-testid="add-color-button"]');
+    await page.waitForSelector('[data-testid="color-picker-overlay"]');
+    await dispatchClick(page, '[data-testid="color-card-color_010"]');
+    await sleep(250);
+    await dispatchClick(page, '[data-testid="color-picker-done"]');
+    await sleep(350);
+    {
+      const ids = await readRowIds();
+      const comp = await readLarge('v18-tier-5color.png');
+      assertTier('5 色档', comp, ids, [0.15, 0.1, 0.05]);
+    }
+
+    // ── 恢复到 3 色（后续保存流程按 3 色断言）──
+    for (const idx of [4, 3]) {
+      await dispatchClick(page, `[data-testid="color-remove-${idx}"]`);
+      await sleep(250);
+    }
+    const restoredIds = await readRowIds();
+    check(
+      'v18：档位扫描后恢复 3 色（color_002,color_003,color_008）',
+      restoredIds.join(',') === 'color_002,color_003,color_008',
+      restoredIds.join(','),
+    );
 
     // 实例图：上传 → 看图 → 删除 → 再上传
     await setInput(page, '[data-testid="scheme-name-input"]', '冒烟新方案');
@@ -1464,7 +1855,7 @@ async function main() {
     }
     const sw = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf-8');
     const cacheName = /CACHE_NAME\s*=\s*'([^']+)'/.exec(sw)?.[1] || '';
-    check('SW 缓存版本递增为 v17', cacheName === 'color-scheme-v17', cacheName);
+    check('SW 缓存版本递增为 v18', cacheName === 'color-scheme-v18', cacheName);
     // v12 要求 5 的「全局同类写法排查」：构建产物 CSS 里不存在 WebKit 兼容性差的
     // color-mix() / lab() / lch() / oklch() / color()（v11 灰块根因是高度的百分比解析，不是这些函数，
     // 但仍然全局确认没有引入这类不兼容写法）

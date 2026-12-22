@@ -1,35 +1,35 @@
 /**
- * v16 · 方案预览「色卡海报」构图
+ * v18 · 方案预览「色卡海报」构图（2/3/4/5 色档统一语法）
  *
  * 口径（唯一事实源，改动请同步 poster.test.ts 与交付说明）：
  *
  * 1. 三类元素（用户 2026-12-21 原话：「主色铺底，上面一段英文……其他比例色就用不同大小的圆圈、圆环做装饰」）
  *    - 主色（colors[0]）铺满整个画布作底；
  *    - 第二比例色（colors[1]）承载**一段英文**（主词 + 说明行），是画面主视觉；
- *    - 其余比例色（colors[2..]）用**实心圆 / 描边圆环**做装饰，大小按份额递减、错落分布。
+ *    - 其余比例色（colors[2..]）用**描边圆环 / 实心圆**做装饰。
  *
- * 2. 分档比例表沿用 v15（见 utils/proportion.ts），份额映射：
+ * 2. 分档比例表沿用 v15/v16（见 utils/proportion.ts），份额映射：
  *    - 第二色份额 → 英文**字号**（字号越大 = 视觉分量越重）；
- *    - 其余色份额 → 装饰圆**直径**（份额大的圆大，直径 ∝ √份额 ⇒ 圆面积 ∝ 份额）。
+ *    - 其余色份额 → 该色**全部装饰件的面积和**（直径 ∝ √份额 ⇒ 面积 ∝ 份额）。
  *
- * 3. 尺寸口径
+ * 3. 英文组：**上下居中 + 靠左**（2/3/4/5 色档统一口径）
+ *    —— v16 之前是「2 色整组居中、3~5 色沉左下」两套规则并存，v18 统一成一套。
+ *    标注（HEX + 名称）仍贴内容区**底边**左角（规格表规则不变）。
+ *
+ * 4. 装饰规则（v16.1 三色档确立，v18 类推到全色档）
+ *    - 每个剩余色拆成**两件**：描边圆环（面积 87%）+ 实心圆（面积 13%），
+ *      两件面积之和 = 该色份额 ⇒ 配色比例不变（大份额给圆环，实心圆压小份额）；
+ *    - 圆环挂主词**右上**（描边中线穿过末字母笔画），实心圆挂英文组**左下**（圆顶被首字母压住）；
+ *    - 同族多件时沿主词一字排开（圆环向左、实心圆向右）⇒ 整体呈「左下 → 右上」的对角线；
+ *    - 全部画在英文**下层**（靠 SVG 绘制顺序：装饰先画、英文后画），
+ *      字形边缘轻微压住装饰 —— 即用户要的「被字体遮挡一点点」；
+ *    - 离画布边缘 ≥ MIN_EDGE_CLEARANCE(12px)；装饰两两不重叠（含圆环外沿）。
+ *
+ * 5. 尺寸口径
  *    - 英文主词字号 F = 内容区宽 × WORD_WIDTH_FILL ÷ 主词排版宽度(em) × 字号系数；
  *      字号系数 = clamp(第二色份额 ÷ 0.30, 0.80, 1.00)；
  *    - 说明行字号 = F × SUBTITLE_RATIO，字距放宽到 0.26em；
- *    - 装饰圆直径 = DECOR_DIAMETER_BASE × min(画布宽, 画布高) × √(份额 ÷ 0.15)。
- *
- * 4. 排版与留白
- *    - 四周留白 = clamp(min(W,H) × 0.085, 16, 44)；
- *    - 所有元素都落在留白内，离画布边缘 ≥ MIN_EDGE_CLEARANCE(12px)
- *      （v15 遗留的「元素贴边 → 观感粗糙」问题）；
- *    - 版面是**对角线构图**：英文主词 + 标注沉在左下（标注底边与内容区底边齐平），
- *      装饰圆从右上角沿对角线向左下收拢；2 色（无装饰圆）时英文组竖向居中；
- *    - 装饰圆之间、装饰圆与英文块 / 标注块之间**不允许重叠**（网格搜索避让，
- *      圆环按「外沿半径 = 半径 + 描边宽/2」参与碰撞计算）。
- *
- * 5. 标注（HEX + 名称）固定在画面**左下角**，排成「色卡规格表」：
- *    每行 = 一个 3px 同色色条 + `#HEX` + 色彩名称；
- *    文字沿用 mutedTextOn(主色)（低饱和、无底衬），行序 = 色块顺序。
+ *    - 装饰件直径 = DECOR_DIAMETER_BASE × min(画布宽, 画布高) × √(份额 ÷ 0.15)。
  */
 import { getProportions } from './proportion';
 
@@ -61,7 +61,7 @@ const SUBTITLE_BASELINE_GAP = 0.26;
 /** 标注块相对说明行基线的下移（em） */
 const LEGEND_GAP = 0.34;
 
-/** 装饰圆直径基准：份额 0.15 时直径 = BASE × min(W,H) */
+/** 装饰件直径基准：份额 0.15 时直径 = BASE × min(W,H) */
 const DECOR_DIAMETER_BASE = 0.25;
 /** 装饰元素彼此之间的额外间隙（px）：两圆不重叠之外再留一点呼吸感 */
 const DECOR_GAP = 5;
@@ -70,22 +70,45 @@ const DECOR_DIAMETER_REF_SHARE = 0.15;
 const RING_STROKE_RATIO = 0.13;
 
 /**
- * 装饰元素的目标锚点（在被自身半径裁剪过的可行区域内取相对位置）。
- * v16 构图：**右上角 → 左下方的对角线**。
- * ax = 1 ⇒ 圆/环的右沿与内容区右沿对齐（贴住右留白，视觉上「压角」）；
- * 尺寸最大的装饰排在最上（右上角），其后逐级向左下收拢，
- * 与左下角的英文块构成一条对角线 —— 而不是一条平铺的竖直列。
+ * 每个剩余色拆两件时的**面积分配**：描边圆环 87% + 实心圆 13%。
+ *
+ * 为什么偏心：① 描边圆环只画一圈边（墨量 ≈ 0.45 × 外接圆面积），要压得住实心圆，
+ * 圆环必须占大头；② 实心圆是**实打实的色块**，再大一点就会把说明行
+ * 「A STUDY IN COLOR」压进去（看着像「字撞圆」而不是「圆被字挡了一点」）。
+ *
+ * 代价（已知并接受）：两件的**上墨量**之和 ≈ 单件同份额圆环的 1.16 倍
+ * （几何面积口径仍严格相等，见 decorPlans 的注释与单测）。
  */
-const DECOR_ANCHORS: ReadonlyArray<{ ax: number; ay: number }> = [
-  { ax: 1, ay: 0.05 },
-  { ax: 0.84, ay: 0.23 },
-  { ax: 0.66, ay: 0.41 },
-];
+export const ACCENT_RING_SHARE_RATIO = 0.87;
+export const ACCENT_DISC_SHARE_RATIO = 1 - ACCENT_RING_SHARE_RATIO;
 
-/** 装饰元素与英文块 / 标注块之间的额外安全间距（px） */
-const DECOR_CLEARANCE = 12;
+/**
+ * 字形压过装饰边缘的深度（px）——「被字体遮挡一点点」的量化口径：
+ * 字形墨迹伸进圆边缘约 6px，圆本身仍完整可见（不被大面积遮住）。
+ */
+export const TEXT_OVERLAP_DEPTH = 6;
+
+/**
+ * 实心圆与主词字形的**最小遮挡深度**（px）。
+ *
+ * 冲突消解时实心圆会沿基线向下漂移，漂太深就把「圆顶被首字母压住一点点」漂没了
+ * （v18 开发中实测：4 色档最小实心圆被下推到恰好贴在基线上 = 零遮挡）。
+ * 这里给漂移设一条下限：圆顶最多到「基线下方 2px」，保证每件装饰都被字形压住一点点。
+ */
+export const MIN_DECOR_OVERLAP = 2;
+
+/** 沿主词滑动锚点时的步进（px） */
+const ANCHOR_STEP = 2;
+
+/** 45° 方向单位向量（√2/2）：装饰挂在字形的斜对角上时用 */
+const SQRT_HALF = Math.SQRT1_2;
+
+/** 英文组与标注块之间的最小间距（矮画布兜底时用） */
+const LEGEND_KEEPOUT = 8;
 
 export type DecorKind = 'disc' | 'ring';
+/** 装饰件的归属锚点族 */
+export type DecorFamily = 'upper-right' | 'lower-left';
 
 export interface Box {
   x: number;
@@ -124,7 +147,10 @@ export interface PosterLegend {
 export interface PosterDecoration {
   colorIndex: number;
   kind: DecorKind;
+  /** 该件分到的面积份额（与直径 ∝ √份额 对应） */
   share: number;
+  /** 归属锚点族：upper-right = 挂主词右上；lower-left = 挂英文组左下 */
+  family: DecorFamily;
   cx: number;
   cy: number;
   diameter: number;
@@ -200,7 +226,7 @@ export function posterMargin(w: number, h: number): number {
   return Math.round(clamp(Math.min(w, h) * MARGIN_RATIO, MARGIN_MIN, MARGIN_MAX));
 }
 
-/** 装饰圆直径（px）：份额越大圆越大（直径 ∝ √份额 ⇒ 面积 ∝ 份额） */
+/** 装饰件直径（px）：份额越大圆越大（直径 ∝ √份额 ⇒ 面积 ∝ 份额） */
 export function decorDiameter(
   share: number,
   w: number,
@@ -214,9 +240,52 @@ export function decorDiameter(
   );
 }
 
-/** 装饰元素类型：第 3 个色=圆环，第 4 个色=实心圆，第 5 个色=圆环（实心/描边混用） */
-export function decorKindFor(colorIndex: number): DecorKind {
-  return colorIndex % 2 === 0 ? 'ring' : 'disc';
+/**
+ * 份额收成 **4 位小数**（避免 0.1×0.87 = 0.08700000000000001 这类浮点噪声）。
+ *
+ * 为什么是 4 位而不是 3 位：3 位取整会破坏「同色两件面积和 = 该色份额」这条硬约束 ——
+ * 0.15 拆成 0.131 + 0.020 = 0.151（多了 0.001），0.05 拆成 0.044 + 0.007 = 0.051。
+ * 4 位取整下 0.15 → 0.1305 + 0.0195、0.05 → 0.0435 + 0.0065、0.1 → 0.087 + 0.013，
+ * 三档的和都精确回到该色份额（浮点残差 ~1e-17）。
+ */
+function roundShare(v: number): number {
+  return Math.round(v * 10000) / 10000;
+}
+
+/** 一件装饰的生成计划（颜色 + 类型 + 该件分到的面积份额 + 锚点族） */
+export interface DecorPlan {
+  colorIndex: number;
+  kind: DecorKind;
+  share: number;
+  family: DecorFamily;
+}
+
+/**
+ * 装饰生成计划：一个颜色 → 两件装饰（描边圆环 + 实心圆）。
+ *
+ * - 每件剩余色都按 **环 87% + 点 13%** 拆分，两件**面积之和 = 该色份额**
+ *   （直径仍按 `diameter ∝ √share` 算 ⇒ 面积 ∝ 份额）；
+ * - 圆环归「右上」族（挂主词右上），实心圆归「左下」族（挂英文组左下）；
+ * - 2 色档没有剩余色 ⇒ 没有装饰件。
+ */
+export function decorPlans(count: number, shares: number[]): DecorPlan[] {
+  const plans: DecorPlan[] = [];
+  for (let i = 2; i < shares.length; i++) {
+    const total = shares[i];
+    plans.push({
+      colorIndex: i,
+      kind: 'ring',
+      share: roundShare(total * ACCENT_RING_SHARE_RATIO),
+      family: 'upper-right',
+    });
+    plans.push({
+      colorIndex: i,
+      kind: 'disc',
+      share: roundShare(total * ACCENT_DISC_SHARE_RATIO),
+      family: 'lower-left',
+    });
+  }
+  return plans;
 }
 
 /** 把矩形四边外扩 pad（用于装饰元素与文字块之间的安全间距） */
@@ -250,18 +319,39 @@ function circleHitsCircle(
   return Math.hypot(cx - other.cx, cy - other.cy) < r + other.r + gap;
 }
 
+interface PlacedCircle {
+  cx: number;
+  cy: number;
+  r: number;
+}
+
+/** 元素（含圆环外沿）是否满足离画布边缘 ≥ MIN_EDGE_CLEARANCE */
+function withinCanvas(
+  cx: number,
+  cy: number,
+  r: number,
+  w: number,
+  h: number,
+): boolean {
+  return (
+    cx - r >= MIN_EDGE_CLEARANCE - 0.5 &&
+    cx + r <= w - MIN_EDGE_CLEARANCE + 0.5 &&
+    cy - r >= MIN_EDGE_CLEARANCE - 0.5 &&
+    cy + r <= h - MIN_EDGE_CLEARANCE + 0.5
+  );
+}
+
 /**
- * 网格搜索：把一个装饰圆放到「不压文字块、不压其它装饰、且尽量靠近目标锚点」的位置。
- * 候选点 = 锚点 + 可行区域上的均匀网格；先取零碰撞里离锚点最近的。
+ * 兜底落位（正常情况下不会触发）：把装饰件放到内容区的空位上，
+ * 避开英文块与标注块 —— 画布太小、挂不上主词时用。
  */
 function placeDecoration(
   radius: number,
   anchor: { ax: number; ay: number },
   content: Box,
   obstacles: Box[],
-  placed: Array<{ cx: number; cy: number; r: number }>,
+  placed: PlacedCircle[],
 ): { cx: number; cy: number } {
-  // 可行中心区间：留白内再扣掉自身半径 ⇒ 元素离画布边缘 ≥ margin ≥ 16px
   const minX = content.x + radius;
   const maxX = content.x + content.w - radius;
   const minY = content.y + radius;
@@ -309,6 +399,111 @@ function placeDecoration(
 }
 
 /**
+ * 装饰件落位：全部挂在英文组上，并被字形「轻微遮挡」。
+ *
+ * - **右上族（描边圆环）**：锚点从末字母右侧笔画中点出发，沿主词**向左**一字排开；
+ *   圆心 = 锚点 + (描边中线半径) × 45° ⇒ 描边正好压在字笔画上；
+ * - **左下族（实心圆）**：锚点从首字母出发，沿主词**向右**一字排开；
+ *   圆心 = 锚点正下方 (半径 − 遮挡深度) ⇒ 圆顶被字形压住一点点；
+ *   圆底不越过说明行字顶（不然变成「字撞圆」），空间不够时把圆上移、压字更深一点。
+ *
+ * 遮挡靠**绘制顺序**实现（装饰先画、英文后画，见 SchemePreview），
+ * 几何上只需让装饰边缘伸进字形墨迹一点点。
+ */
+function placeDecorations(
+  decorations: PosterDecoration[],
+  text: PosterText,
+  legend: PosterLegend,
+  content: Box,
+  w: number,
+  h: number,
+): void {
+  const capHeight = text.wordFontSize * 0.72;
+  const capTop = text.box.y;
+  const capBottom = capTop + capHeight;
+  const capMid = capTop + capHeight / 2;
+  const wordRight = text.wordX + text.wordWidth;
+  const lastAdvance =
+    (GLYPH_ADVANCE[POSTER_WORD[POSTER_WORD.length - 1]] / 1000) * text.wordFontSize;
+  const firstAdvance = (GLYPH_ADVANCE[POSTER_WORD[0]] / 1000) * text.wordFontSize;
+  // 说明行（副标题）的字顶：实心圆不能压进去
+  const subtitleCapTop = text.subtitleBaseline - text.subtitleFontSize * 0.72;
+
+  const placed: PlacedCircle[] = [];
+  const obstacles: Box[] = [
+    inflate(text.box, 0),
+    inflate({ x: legend.x, y: legend.y, w: legend.width, h: legend.height }, 12),
+  ];
+
+  const conflicts = (cx: number, cy: number, r: number): boolean =>
+    placed.some((p) => circleHitsCircle(cx, cy, r, p, DECOR_GAP));
+
+  // ── 右上族：描边圆环 ──
+  for (const d of decorations.filter((x) => x.family === 'upper-right')) {
+    const r = d.diameter / 2;
+    const outer = r + d.strokeWidth / 2;
+    const mid = r - d.strokeWidth / 2; // 描边中线半径
+    let done = false;
+    // 首选锚点 = 末字母右侧笔画中点（v16.1 三色档原样），后续沿主词向左排开
+    for (let step = 0; step < 400; step++) {
+      const anchorX = wordRight - lastAdvance * 0.25 - step * ANCHOR_STEP;
+      if (anchorX < text.wordX + firstAdvance * 0.2) break;
+      const cx = anchorX + mid * SQRT_HALF;
+      const cy = capMid - mid * SQRT_HALF;
+      if (!withinCanvas(cx, cy, outer, w, h)) continue;
+      if (conflicts(cx, cy, outer)) continue;
+      d.cx = cx;
+      d.cy = cy;
+      done = true;
+      break;
+    }
+    if (!done) {
+      const pos = placeDecoration(outer, { ax: 1, ay: 0.08 }, content, obstacles, placed);
+      d.cx = pos.cx;
+      d.cy = pos.cy;
+    }
+    placed.push({ cx: d.cx, cy: d.cy, r: outer });
+  }
+
+  // ── 左下族：实心圆 ──
+  for (const d of decorations.filter((x) => x.family === 'lower-left')) {
+    const r = d.diameter / 2;
+    let done = false;
+    // 首选锚点 = 首字母（v16.1 三色档原样），后续沿主词向右排开
+    for (let step = 0; step < 400; step++) {
+      const anchorX = text.wordX + firstAdvance * 0.1 + step * ANCHOR_STEP;
+      if (anchorX > wordRight - firstAdvance * 0.2) break;
+      const cx = anchorX;
+      // 圆底不越过说明行字顶（窄画布时上移，遮挡深度只会更深、不会穿字）
+      const maxCy = subtitleCapTop - r;
+      // 圆顶默认埋在基线上方 TEXT_OVERLAP_DEPTH 处（被字形边缘轻微压住）；
+      // 允许在「基线 ~ 说明行字顶」这条窄带里下移 —— 用来给上方圆环让位，
+      // 免得圆环被挤走（v16.1 三色档只有 1 个实心圆，本分支不会触发）
+      const preferredCy = Math.min(capBottom + (r - TEXT_OVERLAP_DEPTH), maxCy);
+      // 漂移上限：圆顶最多落到「基线下方 MIN_DECOR_OVERLAP」——
+      // 再往下就完全沉到基线以下，脱离主词字形，「被字体边缘轻微遮挡」就失效了。
+      // 越界时改为沿主词向右换位（外层 step 循环），而不是继续下沉。
+      const driftLimit = Math.min(maxCy, capBottom + r - MIN_DECOR_OVERLAP);
+      for (let cy = preferredCy; cy <= driftLimit + 0.001; cy += 1) {
+        if (!withinCanvas(cx, cy, r, w, h)) continue;
+        if (conflicts(cx, cy, r)) continue;
+        d.cx = cx;
+        d.cy = cy;
+        done = true;
+        break;
+      }
+      if (done) break;
+    }
+    if (!done) {
+      const pos = placeDecoration(r, { ax: 0.06, ay: 0.9 }, content, obstacles, placed);
+      d.cx = pos.cx;
+      d.cy = pos.cy;
+    }
+    placed.push({ cx: d.cx, cy: d.cy, r });
+  }
+}
+
+/**
  * 生成一档的「色卡海报」构图。
  * @param count 色块数量（1~5）
  */
@@ -350,45 +545,43 @@ export function composePoster(count: number, w: number, h: number): PosterLayout
   const legendRowHeight = Math.round(clamp(h * 0.021, 15, 19));
   const legendFontSize = Math.round(clamp(h * 0.013, 10, 12));
 
-  // ── 装饰元素（先算尺寸，位置稍后由网格搜索决定） ──
-  const decorations: PosterDecoration[] = [];
-  for (let i = 2; i < shares.length; i++) {
-    const share = shares[i];
-    let diameter = decorDiameter(share, w, h);
+  // ── 装饰件（先算尺寸，位置稍后落位） ──
+  const decorations: PosterDecoration[] = decorPlans(count, shares).map((plan) => {
+    let diameter = decorDiameter(plan.share, w, h);
     // 装不下时等比缩到刚好放进留白区
     const maxD = Math.min(content.w, content.h);
     if (diameter > maxD) diameter = maxD;
-    const kind = decorKindFor(i);
-    decorations.push({
-      colorIndex: i,
-      kind,
-      share,
+    return {
+      colorIndex: plan.colorIndex,
+      kind: plan.kind,
+      share: plan.share,
+      family: plan.family,
       cx: 0,
       cy: 0,
       diameter,
-      strokeWidth: kind === 'ring' ? Math.max(2, diameter * RING_STROKE_RATIO) : 0,
-    });
-  }
+      strokeWidth:
+        plan.kind === 'ring' ? Math.max(2, diameter * RING_STROKE_RATIO) : 0,
+    };
+  });
 
   // ── 纵向结构 ──
   const capHeight = wordFontSize * 0.72;
   const subtitleBaselineGap = wordFontSize * SUBTITLE_BASELINE_GAP + subtitleFontSize * 1.15;
-  const legendTopGap = wordFontSize * LEGEND_GAP;
   const typeBoxHeight = capHeight + subtitleBaselineGap;
 
   // 标注块宽度（取最坏情况：7 字符 HEX + 4 个 CJK）
   const legendWidth = legendRowWidth('FFFFFF', '色色色色', legendFontSize);
   const legendHeight = count * legendRowHeight;
 
-  // 英文 + 标注作为一组：
-  // - 有装饰圆（3~5 色）时**下沉到画面下方**，标注块底边与内容区底边齐平，
-  //   与右上角的装饰圆形成一条对角线，避免下半屏空一大块（v15 观感粗糙的成因之一）；
-  // - 2 色（无装饰圆）时保持竖向居中，画面重心居中稳定。
-  const groupHeight = typeBoxHeight + legendTopGap + legendHeight;
-  const wordTop = decorations.length
-    ? content.y + Math.max(0, content.h - groupHeight)
-    : content.y + Math.max(0, (content.h - groupHeight) / 2);
-  const legendY = wordTop + typeBoxHeight + legendTopGap;
+  // 纵向排布（v18 统一口径，2/3/4/5 色档一致）：
+  // - 英文组（主词 + 说明行）在内容区里**上下居中、靠左**；
+  // - 标注（规格表）贴内容区**底边**左角（与 v16 一致，规则不变）。
+  const legendY = content.y + content.h - legendHeight;
+  let wordTop = content.y + Math.max(0, (content.h - typeBoxHeight) / 2);
+  // 兜底：矮画布上英文组会撞到标注块 → 把英文组上移
+  if (wordTop + typeBoxHeight > legendY - LEGEND_KEEPOUT) {
+    wordTop = Math.max(content.y, legendY - LEGEND_KEEPOUT - typeBoxHeight);
+  }
 
   const wordBaseline = wordTop + capHeight;
   const subtitleBaseline = wordBaseline + subtitleBaselineGap;
@@ -421,24 +614,8 @@ export function composePoster(count: number, w: number, h: number): PosterLayout
     rows: Array.from({ length: count }, (_, i) => ({ colorIndex: i })),
   };
 
-  // ── 装饰元素落位：避开英文块与标注块，互相也不重叠 ──
-  const obstacles: Box[] = [
-    inflate(text.box, DECOR_CLEARANCE),
-    inflate(
-      { x: legend.x, y: legend.y, w: legend.width, h: legend.height },
-      DECOR_CLEARANCE,
-    ),
-  ];
-  const placedCircles: Array<{ cx: number; cy: number; r: number }> = [];
-  decorations.forEach((d, idx) => {
-    const anchor = DECOR_ANCHORS[idx % DECOR_ANCHORS.length];
-    // 圆环按外沿半径参与碰撞（描边画在路径两侧）
-    const radius = d.diameter / 2 + (d.kind === 'ring' ? d.strokeWidth / 2 : 0);
-    const pos = placeDecoration(radius, anchor, content, obstacles, placedCircles);
-    d.cx = pos.cx;
-    d.cy = pos.cy;
-    placedCircles.push({ cx: d.cx, cy: d.cy, r: radius });
-  });
+  // ── 装饰件落位：全部挂在英文组上，被字形轻微遮挡 ──
+  placeDecorations(decorations, text, legend, content, w, h);
 
   return { margin, content, text, legend, decorations };
 }

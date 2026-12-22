@@ -56,10 +56,13 @@ def main():
     final_tree = r['sha']
     print(f'Tree: {final_tree}')
 
-    msg = ('chore: 发布 v17「色彩」— 色彩库扩容：新增 14 个自定义色（color_351…color_364）\n\n'
-           '- 登记配色方案带入的 14 个 HEX 在既有 350 色库中无精确匹配，按既有自定义色契约（isCustom）追加在表尾\n'
-           '- 追加后的 id 为 color_351…color_364，既有 350 个色卡的 id 与 HEX 逐字节不变\n'
-           '- SW CACHE_NAME v17，APP_VERSION v17（3.7.0）')
+    msg = ('''chore: 发布 v18「色彩」— 全色档构图语法统一（2/3/4/5 色档）
+
+- 英文组（CHROMA + A STUDY IN COLOR）全色档统一上下居中 + 靠左，废止 v16「2 色居中、3~5 色沉左下」双规则
+- 剩余比例色拆为描边圆环 87% + 实心圆 13%，两件面积和严格等于该色份额
+- 装饰垫在英文下层被字形边缘轻微遮挡，离画布边 ≥12px、两两不重叠
+- 份额取整改为 4 位小数，保证「同色两件和 = 该色份额」严格成立
+- SW CACHE_NAME v18，APP_VERSION v18（3.8.0）''')
     commit = api('POST', '/git/commits', {'message': msg, 'tree': final_tree,
                                           'parents': [parent] if parent else []})
     new_sha = commit['sha']

@@ -92,17 +92,50 @@ describe('方案预览（v16：主色铺底 + 英文主视觉 + 圆圈/圆环装
     expect(font).not.toContain('.woff');
   });
 
-  it('其余比例色 = 圆圈 / 圆环，数量 = 色块数 - 2', () => {
+  it('3 色：第三色拆成「描边圆环 + 实心圆」两件装饰（v16.1）', () => {
     render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
-    expect(circles()).toHaveLength(1);
+    const cs = circles();
+    expect(cs).toHaveLength(2);
+    expect(cs.map((c) => c.getAttribute('data-decor-kind'))).toEqual(['ring', 'disc']);
+    // 两件都是第三色，份额相加 = 10%
+    expect(cs.every((c) => c.getAttribute('data-color-hex') === '#FF7F50')).toBe(true);
+    const shares = cs.map((c) => Number(c.getAttribute('data-share')));
+    expect(shares[0] + shares[1]).toBeCloseTo(0.1, 10);
   });
 
-  it('画面元素数 = 色块数（每个颜色贡献一个元素：铺底 / 英文 / 装饰圆）', () => {
+  it('4/5 色：每个剩余比例色拆两件（环 + 点），件数 = (色块数 - 2) × 2', () => {
     const { unmount } = render(
       <SchemePreview colors={pick('color_002', 'color_003', 'color_008', 'color_011')} />,
     );
-    expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('4');
+    expect(circles()).toHaveLength(4);
     unmount();
+
+    render(
+      <SchemePreview
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
+      />,
+    );
+    expect(circles()).toHaveLength(6);
+  });
+
+  it('画面元素数 = 铺底 + 英文 + 装饰件数（每个剩余色占两件）', () => {
+    const four = render(
+      <SchemePreview colors={pick('color_002', 'color_003', 'color_008', 'color_011')} />,
+    );
+    expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('6');
+    four.unmount();
+
+    const three = render(<SchemePreview colors={pick('color_002', 'color_003', 'color_008')} />);
+    expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('4');
+    three.unmount();
+
+    const five = render(
+      <SchemePreview
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
+      />,
+    );
+    expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('8');
+    five.unmount();
 
     render(<SchemePreview colors={pick('color_002', 'color_003')} />);
     expect(screen.getByTestId('scheme-preview-composition').getAttribute('data-element-count')).toBe('2');
@@ -114,11 +147,16 @@ describe('方案预览（v16：主色铺底 + 英文主视觉 + 圆圈/圆环装
     expect(screen.getByTestId('scheme-preview-word')).toBeTruthy();
   });
 
-  it('4/5 色：装饰数 = 色块数 - 2，且圆/环混用', () => {
+  it('4/5 色：环与点成对出现（v18：每个剩余色 = 1 环 + 1 点）', () => {
     const { unmount } = render(
       <SchemePreview colors={pick('color_002', 'color_003', 'color_008', 'color_011')} />,
     );
-    expect(circles()).toHaveLength(2);
+    expect(circles().map((c) => c.getAttribute('data-decor-kind'))).toEqual([
+      'ring',
+      'disc',
+      'ring',
+      'disc',
+    ]);
     unmount();
 
     render(
@@ -126,13 +164,51 @@ describe('方案预览（v16：主色铺底 + 英文主视觉 + 圆圈/圆环装
         colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
       />,
     );
-    const cs = circles();
-    expect(cs).toHaveLength(3);
-    const kinds = cs.map((c) => c.getAttribute('data-decor-kind'));
-    expect(kinds).toEqual(['ring', 'disc', 'ring']);
+    expect(circles().map((c) => c.getAttribute('data-decor-kind'))).toEqual([
+      'ring',
+      'disc',
+      'ring',
+      'disc',
+      'ring',
+      'disc',
+    ]);
   });
 
-  it('装饰直径随份额递减，且圆环有描边、实心圆没有', () => {
+  it('环归「右上」族、点归「左下」族（v18 锚点族）', () => {
+    render(
+      <SchemePreview
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
+      />,
+    );
+    const cs = circles();
+    expect(cs.map((c) => c.getAttribute('data-decor-family'))).toEqual([
+      'upper-right',
+      'lower-left',
+      'upper-right',
+      'lower-left',
+      'upper-right',
+      'lower-left',
+    ]);
+  });
+
+  it('同色两件的份额相加 = 该色总份额（环 87% + 点 13%）', () => {
+    const shares = getProportions(5);
+    render(
+      <SchemePreview
+        colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
+      />,
+    );
+    const cs = circles();
+    for (let i = 0; i < 3; i++) {
+      const ring = Number(cs[i * 2].getAttribute('data-share'));
+      const disc = Number(cs[i * 2 + 1].getAttribute('data-share'));
+      expect(ring + disc).toBeCloseTo(shares[2 + i], 10);
+      expect(ring).toBeCloseTo(shares[2 + i] * 0.87, 10);
+      expect(disc).toBeCloseTo(shares[2 + i] * 0.13, 10);
+    }
+  });
+
+  it('装饰直径随份额递减（同色环 > 同色点），圆环有描边、实心圆没有', () => {
     render(
       <SchemePreview
         colors={pick('color_002', 'color_003', 'color_008', 'color_011', 'color_014')}
@@ -141,7 +217,11 @@ describe('方案预览（v16：主色铺底 + 英文主视觉 + 圆圈/圆环装
     const cs = circles();
     const diameters = cs.map((c) => Number(c.getAttribute('data-diameter')));
     expect(diameters[0]).toBeGreaterThan(diameters[1]);
-    expect(diameters[1]).toBeGreaterThan(diameters[2]);
+    expect(diameters[2]).toBeGreaterThan(diameters[3]);
+    expect(diameters[4]).toBeGreaterThan(diameters[5]);
+    // 跨色：份额大的装饰件更大
+    expect(diameters[0]).toBeGreaterThan(diameters[2]);
+    expect(diameters[2]).toBeGreaterThan(diameters[4]);
     expect(Number(cs[0].getAttribute('data-stroke-width'))).toBeGreaterThan(0);
     expect(Number(cs[1].getAttribute('data-stroke-width'))).toBe(0);
   });
@@ -150,9 +230,12 @@ describe('方案预览（v16：主色铺底 + 英文主视觉 + 圆圈/圆环装
     const picked = pick('color_002', 'color_003', 'color_008', 'color_011');
     render(<SchemePreview colors={picked} />);
     const cs = circles();
+    // v18：每个剩余色两件（环 + 点），颜色索引按 2、3 顺序
     expect(cs[0].getAttribute('data-color-hex')).toBe(`#${picked[2].hex}`);
-    expect(cs[1].getAttribute('data-color-hex')).toBe(`#${picked[3].hex}`);
-    expect(cs[0].getAttribute('data-share')).toBe(String(getProportions(4)[2]));
+    expect(cs[1].getAttribute('data-color-hex')).toBe(`#${picked[2].hex}`);
+    expect(cs[2].getAttribute('data-color-hex')).toBe(`#${picked[3].hex}`);
+    expect(cs[3].getAttribute('data-color-hex')).toBe(`#${picked[3].hex}`);
+    expect(cs[0].getAttribute('data-share')).toBe(String(getProportions(4)[2] * 0.87));
   });
 
   it('装饰元素全部落在预览区内、离边 ≥ 12px', () => {

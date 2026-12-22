@@ -159,7 +159,7 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
     expect(screen.getByTestId('color-row-1').textContent).not.toContain('主色');
   });
 
-  it('预览实时联动：主色铺底 + 英文主视觉 + 圆环装饰（v16）', async () => {
+  it('预览实时联动：主色铺底 + 英文主视觉 + 圆环/实心圆两件装饰（v16.1）', async () => {
     renderEditor();
     await pick('color_002');
     await pick('color_003');
@@ -167,21 +167,26 @@ describe('新增方案：2~5 个色块，第 1 个是主色', () => {
 
     const preview = screen.getByTestId('editor-preview');
     expect(preview.style.backgroundColor).toBe('rgb(255, 105, 180)');
-    // v16：三元素结构 —— 主色铺底 / 第二色承载英文 / 其余色做圆环装饰
+    // v16：三元素结构 —— 主色铺底 / 第二色承载英文 / 其余色做装饰
+    // v16.1：3 色档第三色拆成两件（描边圆环 + 实心圆），所以装饰 2 件、元素 4 个
     const composition = screen.getByTestId('editor-preview-composition');
-    expect(composition.getAttribute('data-decor-count')).toBe('1');
-    expect(composition.getAttribute('data-element-count')).toBe('3');
+    expect(composition.getAttribute('data-decor-count')).toBe('2');
+    expect(composition.getAttribute('data-element-count')).toBe('4');
     // 英文 = 第二比例色（樱桃红 #FF0000），3 色档第二色份额 30%
     const word = screen.getByTestId('editor-preview-word');
     expect(word.getAttribute('fill')).toBe('#FF0000');
     expect(Number(word.getAttribute('data-share'))).toBeCloseTo(0.3, 10);
     const subtitle = screen.getByTestId('editor-preview-subtitle');
     expect(subtitle.getAttribute('fill')).toBe('#FF0000');
-    // 其余比例色（珊瑚 #FF7F50，10%）→ 圆环装饰
+    // 其余比例色（珊瑚 #FF7F50，10%）→ 拆成「描边圆环 + 实心圆」两件装饰
     const decor = screen.getByTestId('editor-preview-decor-0');
     expect(decor.getAttribute('data-decor-kind')).toBe('ring');
     expect(decor.getAttribute('data-color-hex')).toBe('#FF7F50');
-    expect(Number(decor.getAttribute('data-share'))).toBeCloseTo(0.1, 10);
+    expect(Number(decor.getAttribute('data-share'))).toBeCloseTo(0.087, 10);
+    const decor2 = screen.getByTestId('editor-preview-decor-1');
+    expect(decor2.getAttribute('data-decor-kind')).toBe('disc');
+    expect(decor2.getAttribute('data-color-hex')).toBe('#FF7F50');
+    expect(Number(decor2.getAttribute('data-share'))).toBeCloseTo(0.013, 10);
     // 标注只有 HEX + 名称，没有内部编号
     const legend = screen.getByTestId('editor-preview-legend');
     expect(legend.getAttribute('data-row-count')).toBe('3');
